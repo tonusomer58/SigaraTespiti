@@ -291,12 +291,13 @@
       <div id="tab-live" class="tab-pane active">
         <div class="panel">
           <div class="stream-wrap">
-            <img id="liveStream" src="/stream" alt="GÖKBÖRÜ Canlı Akış" />
+            <img id="liveStream" src="/stream" alt="GÖKBÖRÜ Canlı Akış" onerror="setTimeout(refreshStreamImg, 1500)" />
           </div>
 
           <div class="toolbar">
             <input id="sourceInput" type="text" style="flex:1;min-width:220px;" placeholder="http://192.168.1.45:8080/video veya 0 (Webcam) veya test_videos/..." />
             <button class="btn btn-primary" onclick="connectSource()">Kameraya Bağlan</button>
+            <button class="btn" onclick="refreshStreamImg()">Akışı Yenile</button>
             <button id="recBtn" class="btn btn-rec" onclick="toggleRecord()">● Canlı Kayıt Başlat</button>
             <label class="btn btn-green" style="cursor:pointer;">
               Telefondan Video Yükle &amp; Tespit Et
@@ -494,6 +495,12 @@
         headers: {"Content-Type": "application/json"},
         body: JSON.stringify({source: src, stride: 1, loop: true, realtime: true})
       });
+      setTimeout(refreshStreamImg, 400);
+    }
+
+    function refreshStreamImg() {
+      const img = document.getElementById("liveStream");
+      if (img) img.src = "/stream?t=" + Date.now();
     }
 
     function selectPreset(val) {
@@ -582,12 +589,18 @@
       alert("Mobil Panel adresi kopyalandı: " + mobileUrl);
     }
 
+    let wasConnected = false;
+
     function setupWS() {
       const proto = location.protocol === "https:" ? "wss" : "ws";
       const ws = new WebSocket(`${proto}://${location.host}/ws`);
       ws.onmessage = ev => {
         const msg = JSON.parse(ev.data);
         if (msg.type === "telemetry") {
+          if (msg.connected && !wasConnected) {
+            setTimeout(refreshStreamImg, 250);
+          }
+          wasConnected = !!msg.connected;
           const pill = document.getElementById("connPill");
           pill.className = "pill " + (msg.connected ? "live" : "off");
           document.getElementById("connText").textContent = msg.connection_msg || (msg.connected ? "Canlı" : "Beklemede");

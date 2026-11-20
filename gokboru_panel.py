@@ -8,9 +8,12 @@ import re
 import socket
 import threading
 import time
+import urllib.request
 from contextlib import asynccontextmanager
 from datetime import datetime
 from typing import Any, Dict, List, Optional, Set, Tuple
+
+os.environ.setdefault("OPENCV_FFMPEG_CAPTURE_OPTIONS", "rtsp_transport;tcp|fflags;nobuffer|flags;low_delay|timeout;4000000")
 
 import cv2
 import numpy as np
@@ -144,6 +147,7 @@ class GokboruLiveSystem:
 
         self.raw_lock = threading.Lock()
         self.latest_raw_frame: Optional[np.ndarray] = None
+        self.latest_raw_jpg: Optional[bytes] = None
         self.latest_raw_seq: int = 0
         self.source_fps: float = 25.0
         self.connected: bool = False
@@ -156,8 +160,9 @@ class GokboruLiveSystem:
         self.fps: float = 0.0
         self.active_tracks: List[Dict[str, Any]] = []
 
-        # Ring buffer (~5s @ ~15-25fps) for pre-violation context
-        self.ring_buffer: collections.deque = collections.deque(maxlen=100)
+        # Ring buffer (~3s @ <=18fps, resized <=800px) for low-RAM pre-violation clips
+        self.ring_buffer: collections.deque = collections.deque(maxlen=55)
+        self.last_rec_write_t: float = 0.0
         self.auto_clip_writer: Optional[cv2.VideoWriter] = None
         self.auto_clip_size: Tuple[int, int] = (640, 480)
         self.auto_clip_until: float = 0.0
@@ -277,15 +282,107 @@ class GokboruLiveSystem:
             cap.release()
         return None, ""
 
+    def _try_http_mjpeg_stream(self, url: str) -> bool:
+        """
+        Zero-lag direct socket MJPEG reader for phone IP Webcam (http://IP:8080/video).
+        Stores only the newest raw JPEG packet so Wi-Fi bursts never queue or stall cap.read().
+        """
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": "GokboruLive/1.0"})
+            resp = urllib.request.urlopen(req, timeout=3.5)
+        except Exception:
+            return False
+
+        ctype = (resp.headers.get("Content-Type") or "").lower()
+        if "multipart/x-mixed-replace" not in ctype and "image/jpeg" not in ctype:
+            resp.close()
+            return False
+
+        self.connected = True
+        self.source_fps = 30.0
+        self.connection_msg = f"Canlı IP Akış ({url})"
+
+        if "image/jpeg" in ctype:
+            resp.close()
+            while not self.stop_event.is_set():
+                try:
+                    with urllib.request.urlopen(req, timeout=2.5) as r2:
+                        jpg_bytes = r2.read()
+                    if jpg_bytes.startswith(b"\xff\xd8"):
+                        with self.raw_lock:
+                            self.latest_raw_jpg = jpg_bytes
+                            self.latest_raw_frame = None
+                            self.latest_raw_seq += 1
+                except Exception:
+                    self.connected = False
+                    self.connection_msg = "IP kamera yanıt vermiyor, yeniden bağlanılıyor..."
+                    return True
+            return True
+
+        buf = bytearray()
+        try:
+            while not self.stop_event.is_set():
+                chunk = resp.read(32768)
+                if not chunk:
+                    break
+                buf.extend(chunk)
+                # Guard against corrupt non-JPEG bloat
+                if len(buf) > 2_500_000:
+                    last_soi = buf.rfind(b"\xff\xd8")
+                    buf = buf[last_soi:] if last_soi >= 0 else bytearray()
+
+                # Extract the latest complete JPEG frame in buf and drop older backlog packets
+                newest_jpg = None
+                while True:
+                    soi = buf.find(b"\xff\xd8")
+                    if soi < 0:
+                        if len(buf) > 4:
+                            del buf[:-2]
+                        break
+                    eoi = buf.find(b"\xff\xd9", soi + 2)
+                    if eoi < 0:
+                        if soi > 0:
+                            del buf[:soi]
+                        break
+                    newest_jpg = bytes(buf[soi : eoi + 2])
+                    del buf[: eoi + 2]
+
+                if newest_jpg is not None:
+                    with self.raw_lock:
+                        self.latest_raw_jpg = newest_jpg
+                        self.latest_raw_frame = None
+                        self.latest_raw_seq += 1
+        except Exception:
+            pass
+        finally:
+            resp.close()
+
+        self.connected = False
+        self.connection_msg = "Wi-Fi akışı kesildi, yeniden bağlanılıyor..."
+        return True
+
     def _live_reader_loop(self):
-        """Continuously drains network/camera frames to keep latency sub-200ms and auto-reconnects on drops."""
+        """Continuously drains network/camera frames to keep latency minimal and auto-reconnects on drops."""
         while not self.stop_event.is_set():
+            # Fast-path direct MJPEG reader for http/https IP Webcam streams
+            if self.source.strip().lower().startswith(("http://", "https://")):
+                handled = False
+                for cand in resolve_source_candidates(self.source):
+                    if self.stop_event.is_set():
+                        return
+                    if isinstance(cand, str) and self._try_http_mjpeg_stream(cand):
+                        handled = True
+                        break
+                if handled:
+                    time.sleep(0.5)
+                    continue
+
             cap, used = self._open_capture()
             if cap is None:
                 self.connected = False
                 self.connection_msg = f"Kamera bekleniyor / yeniden deneniyor: {self.source}"
                 self._publish_placeholder("KAMERA BAGLANTISI BEKLENIYOR", f"Kaynak: {self.source} | IP Webcam / RTSP baslatildiginda otomatik baglanir")
-                time.sleep(1.5)
+                time.sleep(1.2)
                 continue
 
             fps = cap.get(cv2.CAP_PROP_FPS)
@@ -301,6 +398,7 @@ class GokboruLiveSystem:
                     break
                 with self.raw_lock:
                     self.latest_raw_frame = fr
+                    self.latest_raw_jpg = None
                     self.latest_raw_seq += 1
             cap.release()
 
@@ -308,28 +406,31 @@ class GokboruLiveSystem:
         last_seq = -1
         t_last = time.perf_counter()
         fps_smooth = 0.0
-        frame_count = 0
 
         while not self.stop_event.is_set():
+            jpg_pkt = None
+            fr = None
             with self.raw_lock:
                 seq = self.latest_raw_seq
-                fr = self.latest_raw_frame.copy() if (self.latest_raw_frame is not None and seq != last_seq) else None
+                if seq != last_seq:
+                    if self.latest_raw_jpg is not None:
+                        jpg_pkt = self.latest_raw_jpg
+                    elif self.latest_raw_frame is not None:
+                        fr = self.latest_raw_frame.copy()
+
+            if jpg_pkt is not None:
+                fr = cv2.imdecode(np.frombuffer(jpg_pkt, np.uint8), cv2.IMREAD_COLOR)
 
             if fr is None:
-                time.sleep(0.01)
+                time.sleep(0.008)
                 continue
 
             last_seq = seq
-            frame_count += 1
-            if self.stride > 1 and (frame_count - 1) % self.stride != 0:
-                continue
-
-            t0 = time.perf_counter()
-            annotated = self._process_and_publish(fr, now=time.time(), fps_display=fps_smooth)
+            self._process_and_publish(fr, now=time.time(), fps_display=fps_smooth)
             dt = max(1e-4, time.perf_counter() - t_last)
             t_last = time.perf_counter()
             inst_fps = 1.0 / dt
-            fps_smooth = inst_fps if fps_smooth == 0 else (0.8 * fps_smooth + 0.2 * inst_fps)
+            fps_smooth = inst_fps if fps_smooth == 0 else (0.75 * fps_smooth + 0.25 * inst_fps)
             self.fps = fps_smooth
 
     def _file_inference_loop(self):
@@ -397,6 +498,12 @@ class GokboruLiveSystem:
             self.reset_tracker()
 
     def _process_and_publish(self, frame: np.ndarray, now: float, fps_display: float) -> np.ndarray:
+        fh, fw = frame.shape[:2]
+        if fw > 800:
+            nh = max(2, int(fh * (800.0 / fw)))
+            nh -= nh % 2
+            frame = cv2.resize(frame, (800, nh), interpolation=cv2.INTER_AREA)
+
         with self.engine_lock:
             annotated, events = self.engine.process_frame(frame, now=now, source_name=self.source)
             packets = list(self.engine.last_violation_packets)
@@ -414,25 +521,28 @@ class GokboruLiveSystem:
         is_rec = self.manual_rec_writer is not None
         hud = draw_live_hud(annotated, fps_display, self.source, is_rec, len(self.events))
 
-        # Push JPEG frame to live MJPEG consumers
-        ok_jpg, buf = cv2.imencode(".jpg", hud, [cv2.IMWRITE_JPEG_QUALITY, 82])
+        # Push lightweight JPEG frame to live MJPEG consumers
+        ok_jpg, buf = cv2.imencode(".jpg", hud, [cv2.IMWRITE_JPEG_QUALITY, 74])
         if ok_jpg:
             with self.jpeg_cond:
                 self.latest_jpeg = buf.tobytes()
                 self.latest_jpeg_seq += 1
                 self.jpeg_cond.notify_all()
 
-        # Rolling pre-event buffer & active recordings
-        self.ring_buffer.append(hud)
+        # Rolling pre-event buffer & active recordings (paced <= ~18 FPS so H.264 encode never stutters stream)
+        t_wall = time.time()
+        if (t_wall - self.last_rec_write_t) >= 0.055:
+            self.last_rec_write_t = t_wall
+            self.ring_buffer.append(hud)
 
-        if self.manual_rec_writer is not None:
-            write_even_frame(self.manual_rec_writer, hud, self.manual_rec_size)
+            if self.manual_rec_writer is not None:
+                write_even_frame(self.manual_rec_writer, hud, self.manual_rec_size)
 
-        if self.auto_clip_writer is not None:
-            if time.time() <= self.auto_clip_until:
-                write_even_frame(self.auto_clip_writer, hud, self.auto_clip_size)
-            else:
-                self._finalize_auto_clip()
+            if self.auto_clip_writer is not None:
+                if t_wall <= self.auto_clip_until:
+                    write_even_frame(self.auto_clip_writer, hud, self.auto_clip_size)
+                else:
+                    self._finalize_auto_clip()
 
         # Handle new violation alerts
         for idx_ev, (tid, cig_info, raw_alert_path) in enumerate(events):
@@ -768,19 +878,34 @@ def create_app(system: GokboruLiveSystem, port: int = 8000) -> FastAPI:
     def mjpeg_stream():
         def frame_generator():
             last_seq = -1
+            last_sent_t = 0.0
             while True:
                 with system.jpeg_cond:
                     if system.latest_jpeg_seq == last_seq:
-                        system.jpeg_cond.wait(timeout=1.0)
+                        system.jpeg_cond.wait(timeout=0.5)
                     jpg = system.latest_jpeg
                     seq = system.latest_jpeg_seq
-                if jpg is not None and seq != last_seq:
+                now_t = time.time()
+                if jpg is not None and (seq != last_seq or (now_t - last_sent_t) >= 1.5):
                     last_seq = seq
-                    yield b"--frame\r\nContent-Type: image/jpeg\r\n\r\n" + jpg + b"\r\n"
-                else:
-                    time.sleep(0.03)
+                    last_sent_t = now_t
+                    yield (
+                        b"--frame\r\n"
+                        b"Content-Type: image/jpeg\r\n"
+                        + f"Content-Length: {len(jpg)}\r\n\r\n".encode("ascii")
+                        + jpg
+                        + b"\r\n"
+                    )
 
-        return StreamingResponse(frame_generator(), media_type="multipart/x-mixed-replace; boundary=frame")
+        return StreamingResponse(
+            frame_generator(),
+            media_type="multipart/x-mixed-replace; boundary=frame",
+            headers={
+                "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0",
+                "Pragma": "no-cache",
+                "X-Accel-Buffering": "no",
+            },
+        )
 
     @app.websocket("/ws")
     async def ws_endpoint(websocket: WebSocket):
