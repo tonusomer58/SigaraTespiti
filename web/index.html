@@ -1,0 +1,634 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>GÖKBÖRÜ AI — Canlı Tütün Tespiti Yönetim Paneli</title>
+  <style>
+    :root {
+      --bg: #080d1a;
+      --panel: #0f172a;
+      --card: #131e36;
+      --border: #1e3358;
+      --cyan: #00e5ff;
+      --green: #10b981;
+      --orange: #f59e0b;
+      --red: #ef4444;
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+    }
+    header {
+      background: #0b1326;
+      border-bottom: 1px solid var(--border);
+      padding: 12px 20px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .brand { display: flex; align-items: center; gap: 12px; }
+    .brand-badge {
+      background: linear-gradient(135deg, #00e5ff22, #3b82f622);
+      border: 1px solid var(--cyan);
+      color: var(--cyan);
+      font-weight: 800;
+      padding: 6px 12px;
+      border-radius: 8px;
+      letter-spacing: 1px;
+      font-size: 15px;
+    }
+    .subtitle { font-size: 13px; color: var(--muted); }
+    .pills { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .pill {
+      padding: 6px 12px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      border: 1px solid var(--border);
+      background: var(--card);
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .pill.live { border-color: #10b98166; color: #34d399; background: #10b98118; }
+    .pill.off { border-color: #ef444466; color: #f87171; background: #ef444418; }
+    .pill.alert { border-color: #ef444488; color: #fca5a5; background: #ef444425; }
+    .pill.fps { border-color: #38bdf866; color: #7dd3fc; background: #0284c720; }
+    .pill.mob {
+      border-color: var(--cyan);
+      color: var(--cyan);
+      cursor: pointer;
+      text-decoration: none;
+    }
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+    .layout {
+      flex: 1;
+      display: grid;
+      grid-template-columns: 230px 1fr 370px;
+      gap: 14px;
+      padding: 14px;
+    }
+    @media (max-width: 1180px) {
+      .layout { grid-template-columns: 1fr; }
+      aside { display: none; }
+    }
+    .panel {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px;
+    }
+    aside .nav-btn {
+      width: 100%;
+      text-align: left;
+      background: transparent;
+      border: 1px solid transparent;
+      color: var(--muted);
+      padding: 10px 12px;
+      border-radius: 8px;
+      cursor: pointer;
+      font-size: 13px;
+      margin-bottom: 6px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    aside .nav-btn.active, aside .nav-btn:hover {
+      background: #00e5ff14;
+      border-color: #00e5ff55;
+      color: var(--text);
+    }
+    .badge-cnt {
+      background: var(--red);
+      color: #fff;
+      font-size: 11px;
+      padding: 1px 7px;
+      border-radius: 999px;
+      font-weight: 700;
+    }
+    .mobile-box {
+      margin-top: 16px;
+      padding: 12px;
+      border-radius: 10px;
+      background: #0b1326;
+      border: 1px dashed var(--cyan);
+      font-size: 12px;
+    }
+    .mobile-box code {
+      display: block;
+      margin: 6px 0;
+      padding: 6px 8px;
+      background: #060a14;
+      border-radius: 6px;
+      color: var(--cyan);
+      word-break: break-all;
+      font-size: 11px;
+    }
+    .stream-wrap {
+      position: relative;
+      background: #050811;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      overflow: hidden;
+      min-height: 360px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .stream-wrap img {
+      width: 100%;
+      max-height: 540px;
+      object-fit: contain;
+      display: block;
+    }
+    .toolbar {
+      margin-top: 12px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+    }
+    input[type="text"], select, input[type="number"] {
+      background: #080e1e;
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 8px 10px;
+      border-radius: 8px;
+      font-size: 13px;
+    }
+    .btn {
+      border: 1px solid var(--border);
+      background: var(--card);
+      color: var(--text);
+      padding: 8px 14px;
+      border-radius: 8px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .btn:hover { filter: brightness(1.15); }
+    .btn-primary { background: #0284c7; border-color: #38bdf8; color: #fff; }
+    .btn-rec { background: #dc2626; border-color: #f87171; color: #fff; }
+    .btn-stop { background: #475569; border-color: #64748b; color: #fff; }
+    .btn-green { background: #059669; border-color: #34d399; color: #fff; }
+    .btn-sm { padding: 5px 10px; font-size: 12px; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 12px; }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 11px;
+    }
+    .card h4 { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.6px; margin-bottom: 8px; }
+    .track-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12px;
+      padding: 6px 0;
+      border-bottom: 1px solid #1e293b;
+    }
+    .bar-bg { width: 110px; height: 7px; background: #090e1c; border-radius: 99px; overflow: hidden; }
+    .bar-fg { height: 100%; background: var(--orange); transition: width 0.2s; }
+    .bar-fg.red { background: var(--red); }
+    .right-col { display: flex; flex-direction: column; gap: 12px; max-height: calc(100vh - 95px); overflow-y: auto; }
+    .alert-card {
+      background: var(--card);
+      border: 1px solid #ef444466;
+      border-radius: 10px;
+      padding: 10px;
+      margin-bottom: 10px;
+    }
+    .alert-card.fp { border-color: #64748b66; opacity: 0.7; }
+    .alert-card.dispatched { border-color: #10b98188; }
+    .alert-card img { width: 100%; border-radius: 6px; margin: 8px 0; cursor: pointer; }
+    .meta { font-size: 12px; color: var(--muted); line-height: 1.5; }
+    .clip-card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px;
+      margin-bottom: 8px;
+      font-size: 12px;
+    }
+    .tab-pane { display: none; }
+    .tab-pane.active { display: block; }
+    .modal {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(3, 6, 15, 0.86);
+      z-index: 99;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+    }
+    .modal.open { display: flex; }
+    .modal-inner {
+      background: var(--panel);
+      border: 1px solid var(--cyan);
+      border-radius: 12px;
+      max-width: 920px;
+      width: 100%;
+      padding: 16px;
+    }
+    .modal-inner video, .modal-inner img {
+      width: 100%;
+      max-height: 72vh;
+      border-radius: 8px;
+      background: #000;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <div class="brand-badge">GÖKBÖRÜ AI</div>
+      <div>
+        <div style="font-weight:700;font-size:15px;">Gerçek Zamanlı Tütün Tespiti &amp; Erken Uyarı Konsolu</div>
+        <div class="subtitle">YOLO11m (Stage 5 Video+IR) + ByteTrack + Göreceli-Y Filtresi + 10-Kare FSM</div>
+      </div>
+    </div>
+    <div class="pills">
+      <span id="connPill" class="pill off"><span class="dot"></span><span id="connText">Bağlanıyor...</span></span>
+      <span id="alarmPill" class="pill alert"><span id="alarmCount">0</span> İhlal Kaydı</span>
+      <span id="fpsPill" class="pill fps"><span id="fpsVal">0.0</span> FPS</span>
+      <a href="/mobile" target="_blank" class="pill mob">Mobil Paneli Aç (/mobile)</a>
+    </div>
+  </header>
+
+  <div class="layout">
+    <aside class="panel">
+      <button class="nav-btn active" onclick="switchTab('live', this)">Canlı Yayın ve Kamera</button>
+      <button class="nav-btn" onclick="switchTab('violations', this)">İhlal Geçmişi <span id="sideAlarmCnt" class="badge-cnt">0</span></button>
+      <button class="nav-btn" onclick="switchTab('recordings', this)">Video Kayıt Arşivi <span id="sideClipCnt" class="badge-cnt" style="background:#0284c7;">0</span></button>
+
+      <div class="mobile-box">
+        <div style="font-weight:700;color:var(--cyan);">Telefondan Bağlantı</div>
+        <p style="color:var(--muted);margin-top:4px;">Sunumda telefondaki tarayıcıdan bu adresi açarak Mobil Paneli canlı gösterebilirsiniz:</p>
+        <code id="mobileUrlCode">Yükleniyor...</code>
+        <button class="btn btn-sm btn-primary" style="width:100%;justify-content:center;" onclick="copyMobileUrl()">Mobil Adresi Kopyala</button>
+        <hr style="border-color:#1e3358;margin:10px 0;">
+        <div style="font-weight:700;color:#fbbf24;">Telefon IP Webcam Bağlama</div>
+        <p style="color:var(--muted);margin-top:4px;line-height:1.4;">1. Android: <b>IP Webcam</b> kur &rarr; <i>Start Server</i><br>2. Çıkan adresi sağdaki kutuya yaz:<br><code style="color:#fcd34d;">http://TELEFON_IP:8080/video</code></p>
+      </div>
+    </aside>
+
+    <main>
+      <div id="tab-live" class="tab-pane active">
+        <div class="panel">
+          <div class="stream-wrap">
+            <img id="liveStream" src="/stream" alt="GÖKBÖRÜ Canlı Akış" />
+          </div>
+
+          <div class="toolbar">
+            <input id="sourceInput" type="text" style="flex:1;min-width:220px;" placeholder="http://192.168.1.45:8080/video veya 0 (Webcam) veya test_videos/..." />
+            <button class="btn btn-primary" onclick="connectSource()">Kameraya Bağlan</button>
+            <button id="recBtn" class="btn btn-rec" onclick="toggleRecord()">● Canlı Kayıt Başlat</button>
+            <label class="btn btn-green" style="cursor:pointer;">
+              Telefondan Video Yükle &amp; Tespit Et
+              <input id="uploadInput" type="file" accept="video/*" style="display:none;" onchange="uploadPhoneVideo(this)" />
+            </label>
+          </div>
+
+          <div id="uploadStatus" style="font-size:12px;color:var(--cyan);margin-top:6px;"></div>
+
+          <div class="grid-2">
+            <div class="card">
+              <h4>Hazır Kamera / Yedek Test Kaynakları</h4>
+              <div style="display:flex;gap:8px;">
+                <select id="presetSelect" style="flex:1;" onchange="selectPreset(this.value)">
+                  <option value="">-- Kaynak Seçin --</option>
+                  <option value="0">Bilgisayar / Sanal USB Kamera (0)</option>
+                </select>
+                <button class="btn btn-sm btn-stop" onclick="stopStream()">Yayını Durdur</button>
+              </div>
+              <div style="margin-top:10px;display:flex;gap:12px;align-items:center;font-size:12px;">
+                <label>Güven Eşiği: <b id="confLbl">0.35</b>
+                  <input id="confSlider" type="range" min="0.20" max="0.75" step="0.05" value="0.35" oninput="confLbl.textContent=this.value" onchange="saveConfig()" />
+                </label>
+                <label>Kare Eşiği: <b id="consecLbl">10</b>
+                  <input id="consecSlider" type="range" min="3" max="20" step="1" value="10" oninput="consecLbl.textContent=this.value" onchange="saveConfig()" />
+                </label>
+              </div>
+            </div>
+
+            <div class="card">
+              <h4>Canlı ByteTrack Kişi &amp; FSM Sayaçları</h4>
+              <div id="tracksBox" style="font-size:12px;color:var(--muted);">Henüz aktif kişi yok...</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div id="tab-violations" class="tab-pane">
+        <div class="panel">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+            <h3>Tespit Edilen Tüm İhlaller ve Kanıtlar</h3>
+            <button class="btn btn-sm btn-stop" onclick="clearHistory()">Geçmişi Temizle</button>
+          </div>
+          <div id="fullAlertsGrid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:12px;"></div>
+        </div>
+      </div>
+
+      <div id="tab-recordings" class="tab-pane">
+        <div class="panel">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+            <h3>Kayıtlı Video Arşivi (Otomatik İhlal Klipleri + Manuel &amp; Telefon Kayıtları)</h3>
+            <button class="btn btn-sm" onclick="refreshLists()">Yenile</button>
+          </div>
+          <div id="fullClipsGrid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:12px;"></div>
+        </div>
+      </div>
+    </main>
+
+    <section class="right-col">
+      <div class="panel">
+        <h3 style="font-size:14px;margin-bottom:10px;color:var(--cyan);">Anlık İhlal Akışı (WebSocket)</h3>
+        <div id="recentAlerts">Henüz ihlal tetiklenmedi.</div>
+      </div>
+      <div class="panel">
+        <h3 style="font-size:14px;margin-bottom:10px;color:#7dd3fc;">Son Video Kayıtları</h3>
+        <div id="recentClips">Henüz kayıt yok.</div>
+      </div>
+    </section>
+  </div>
+
+  <div id="mediaModal" class="modal" onclick="if(event.target===this) closeModal()">
+    <div class="modal-inner">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+        <strong id="modalTitle">Kanıt Önizleme</strong>
+        <button class="btn btn-sm btn-stop" onclick="closeModal()">Kapat</button>
+      </div>
+      <div id="modalBody"></div>
+    </div>
+  </div>
+
+  <script>
+    let mobileUrl = window.location.origin + "/mobile";
+    let isRecording = false;
+    let allEvents = [];
+    let allClips = [];
+
+    function switchTab(name, btn) {
+      document.querySelectorAll(".tab-pane").forEach(el => el.classList.remove("active"));
+      document.getElementById("tab-" + name).classList.add("active");
+      document.querySelectorAll("aside .nav-btn").forEach(b => b.classList.remove("active"));
+      if (btn) btn.classList.add("active");
+    }
+
+    async function loadInitialStatus() {
+      const res = await fetch("/api/status");
+      const st = await res.json();
+      document.getElementById("sourceInput").value = st.source || "";
+      document.getElementById("confSlider").value = st.cig_conf;
+      document.getElementById("confLbl").textContent = st.cig_conf;
+      document.getElementById("consecSlider").value = st.consec;
+      document.getElementById("consecLbl").textContent = st.consec;
+      if (st.mobile_urls && st.mobile_urls.length > 0) {
+        mobileUrl = st.mobile_urls[0];
+        document.getElementById("mobileUrlCode").textContent = mobileUrl;
+      }
+      const sel = document.getElementById("presetSelect");
+      (st.preset_videos || []).forEach(v => {
+        const opt = document.createElement("option");
+        opt.value = v.value;
+        opt.textContent = "Video: " + v.label;
+        sel.appendChild(opt);
+      });
+      await refreshLists();
+    }
+
+    async function refreshLists() {
+      const [vRes, rRes] = await Promise.all([fetch("/api/violations"), fetch("/api/recordings")]);
+      allEvents = (await vRes.json()).events || [];
+      allClips = (await rRes.json()).recordings || [];
+      renderAlerts();
+      renderClips();
+    }
+
+    function renderAlertCard(ev) {
+      const cls = ev.status === "FALSE_POSITIVE" ? "alert-card fp" : (ev.status === "DISPATCHED" ? "alert-card dispatched" : "alert-card");
+      const statusText = ev.status === "FALSE_POSITIVE" ? "HATALI TESPİT" : (ev.status === "DISPATCHED" ? "DEVRİYEYE İLETİLDİ" : "AKTİF İHLAL");
+      const clipBtn = ev.clip_url ? `<button class="btn btn-sm btn-primary" onclick="openVideo('${escJs(ev.clip_url)}','İhlal Kaydı (ID:${ev.track_id})')">Klibi Oynat</button>` : "";
+      const cropHtml = ev.person_crop_url
+        ? `<div style="display:grid;grid-template-columns:1.4fr 1fr;gap:6px;margin:8px 0;">
+             <img style="margin:0;height:130px;object-fit:cover;" src="${escHtml(ev.snapshot_url)}" onclick="openImage('${escJs(ev.snapshot_url)}','Tam Sahne #${ev.track_id}')" title="Tam Sahne" />
+             <img style="margin:0;height:130px;object-fit:contain;background:#070c17;border:1px solid #ef444466;" src="${escHtml(ev.person_crop_url)}" onclick="openImage('${escJs(ev.person_crop_url)}','İhlal Eden Kişi #${ev.track_id} (Telegram Resmi)')" title="Kişi Yakın Çekim (Telegram)" />
+           </div>`
+        : `<img src="${escHtml(ev.snapshot_url)}" onclick="openImage('${escJs(ev.snapshot_url)}','Kanıt #${ev.track_id}')" />`;
+      return `
+        <div class="${cls}">
+          <div style="display:flex;justify-content:space-between;font-size:12px;font-weight:700;">
+            <span>Track #${ev.track_id} • %${Math.round(ev.conf * 100)} Güven (${ev.crowd_person_count || 1} kişi)</span>
+            <span style="color:${ev.status==='FALSE_POSITIVE'?'#94a3b8':(ev.status==='DISPATCHED'?'#34d399':'#f87171')}">${statusText}</span>
+          </div>
+          ${cropHtml}
+          <div class="meta">
+            Saat: ${escHtml(ev.timestamp)} | Y_rel: ${ev.y_rel}<br>
+            Kaynak: ${escHtml(ev.source)}
+          </div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;">
+            ${clipBtn}
+            <button class="btn btn-sm btn-green" onclick="flagEvent('${escJs(ev.id)}','DISPATCHED')">Devriyeye İlet</button>
+            <button class="btn btn-sm btn-stop" onclick="flagEvent('${escJs(ev.id)}','FALSE_POSITIVE')">Hatalı Tespit</button>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderAlerts() {
+      document.getElementById("alarmCount").textContent = allEvents.length;
+      document.getElementById("sideAlarmCnt").textContent = allEvents.length;
+      document.getElementById("recentAlerts").innerHTML = allEvents.length ? allEvents.slice(0, 6).map(renderAlertCard).join("") : "<span style='color:var(--muted);font-size:12px;'>Henüz ihlal tetiklenmedi.</span>";
+      document.getElementById("fullAlertsGrid").innerHTML = allEvents.length ? allEvents.map(renderAlertCard).join("") : "<span style='color:var(--muted);font-size:13px;'>Kayıtlı ihlal yok.</span>";
+    }
+
+    function escHtml(s) {
+      return String(s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+    }
+    function escJs(s) {
+      return escHtml(s).replace(/\\/g, "\\\\").replace(/'/g, "\\'");
+    }
+
+    function renderClips() {
+      document.getElementById("sideClipCnt").textContent = allClips.length;
+      const html = allClips.map(c => `
+        <div class="clip-card">
+          <div style="font-weight:700;margin-bottom:4px;">${escHtml(c.title)}</div>
+          <div style="color:var(--muted);margin-bottom:8px;">${escHtml(c.timestamp)} • ${c.size_mb} MB • ${escHtml(c.kind)}</div>
+          <div style="display:flex;gap:8px;">
+            <button class="btn btn-sm btn-primary" onclick="openVideo('${escJs(c.url)}','${escJs(c.title)}')">Videoyu Oynat</button>
+            <a class="btn btn-sm" href="${escHtml(c.url)}" download="${escHtml(c.filename)}" style="text-decoration:none;">İndir</a>
+          </div>
+        </div>
+      `).join("");
+      document.getElementById("recentClips").innerHTML = allClips.length ? allClips.slice(0, 5).map(c => `
+        <div class="clip-card">
+          <div style="font-weight:700;margin-bottom:3px;">${escHtml(c.title)}</div>
+          <div style="color:var(--muted);margin-bottom:6px;">${escHtml(c.timestamp)} (${c.size_mb} MB)</div>
+          <button class="btn btn-sm btn-primary" onclick="openVideo('${escJs(c.url)}','${escJs(c.title)}')">Oynat</button>
+        </div>
+      `).join("") : "<span style='color:var(--muted);font-size:12px;'>Henüz video kaydı yok.</span>";
+      document.getElementById("fullClipsGrid").innerHTML = allClips.length ? html : "<span style='color:var(--muted);font-size:13px;'>Henüz kayıtlı video yok.</span>";
+    }
+
+    async function connectSource() {
+      const src = document.getElementById("sourceInput").value.trim();
+      if (!src) return;
+      await fetch("/api/source", {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({source: src, stride: 1, loop: true, realtime: true})
+      });
+    }
+
+    function selectPreset(val) {
+      if (!val) return;
+      document.getElementById("sourceInput").value = val;
+      connectSource();
+    }
+
+    async function stopStream() {
+      await fetch("/api/stop", {method: "POST"});
+    }
+
+    async function saveConfig() {
+      const cig_conf = parseFloat(document.getElementById("confSlider").value);
+      const consec = parseInt(document.getElementById("consecSlider").value, 10);
+      await fetch("/api/config", {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({cig_conf, consec})
+      });
+    }
+
+    async function toggleRecord() {
+      const ep = isRecording ? "/api/record/stop" : "/api/record/start";
+      await fetch(ep, {method: "POST"});
+      await refreshLists();
+    }
+
+    async function flagEvent(id, status) {
+      await fetch(`/api/violations/${id}/flag`, {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({status})
+      });
+      await refreshLists();
+    }
+
+    async function uploadPhoneVideo(inp) {
+      if (!inp.files || !inp.files[0]) return;
+      const file = inp.files[0];
+      const statusEl = document.getElementById("uploadStatus");
+      statusEl.textContent = `Yükleniyor ve yapay zekâ analizi yapılıyor (${file.name})...`;
+      try {
+        const res = await fetch(`/api/upload-video?filename=${encodeURIComponent(file.name)}&stride=2`, {
+          method: "POST",
+          body: file
+        });
+        const data = await res.json();
+        if (data.ok && data.recording) {
+          statusEl.textContent = `Tamamlandı: ${data.recording.title}`;
+          await refreshLists();
+          openVideo(data.recording.url, data.recording.title);
+        } else {
+          statusEl.textContent = "Video işlenemedi.";
+        }
+      } catch (e) {
+        statusEl.textContent = "Yükleme hatası: " + e;
+      }
+      inp.value = "";
+    }
+
+    async function clearHistory() {
+      await fetch("/api/clear-history", {method: "POST"});
+      await refreshLists();
+    }
+
+    function openImage(url, title) {
+      document.getElementById("modalTitle").textContent = title;
+      document.getElementById("modalBody").innerHTML = `<img src="${url}" />`;
+      document.getElementById("mediaModal").classList.add("open");
+    }
+
+    function openVideo(url, title) {
+      document.getElementById("modalTitle").textContent = title;
+      document.getElementById("modalBody").innerHTML = `<video src="${url}" controls autoplay playsinline></video>`;
+      document.getElementById("mediaModal").classList.add("open");
+    }
+
+    function closeModal() {
+      document.getElementById("mediaModal").classList.remove("open");
+      document.getElementById("modalBody").innerHTML = "";
+    }
+
+    function copyMobileUrl() {
+      navigator.clipboard.writeText(mobileUrl);
+      alert("Mobil Panel adresi kopyalandı: " + mobileUrl);
+    }
+
+    function setupWS() {
+      const proto = location.protocol === "https:" ? "wss" : "ws";
+      const ws = new WebSocket(`${proto}://${location.host}/ws`);
+      ws.onmessage = ev => {
+        const msg = JSON.parse(ev.data);
+        if (msg.type === "telemetry") {
+          const pill = document.getElementById("connPill");
+          pill.className = "pill " + (msg.connected ? "live" : "off");
+          document.getElementById("connText").textContent = msg.connection_msg || (msg.connected ? "Canlı" : "Beklemede");
+          document.getElementById("fpsVal").textContent = msg.fps.toFixed(1);
+          isRecording = !!msg.is_recording;
+          const recBtn = document.getElementById("recBtn");
+          recBtn.textContent = isRecording ? "■ Kaydı Durdur ve Kaydet" : "● Canlı Kayıt Başlat";
+          recBtn.className = isRecording ? "btn btn-stop" : "btn btn-rec";
+
+          const tb = document.getElementById("tracksBox");
+          if (!msg.active_tracks || !msg.active_tracks.length) {
+            tb.innerHTML = "<span style='color:var(--muted);'>Karede kişi bekleniyor...</span>";
+          } else {
+            tb.innerHTML = msg.active_tracks.map(t => {
+              const pct = Math.min(100, Math.round((t.frames / Math.max(1, t.threshold)) * 100));
+              return `
+                <div class="track-row">
+                  <span><b>ID:${t.track_id}</b> [${t.state} ${t.frames}/${t.threshold}]</span>
+                  <div class="bar-bg"><div class="bar-fg ${t.state!=='IDLE'&&t.frames>=t.threshold?'red':''}" style="width:${pct}%"></div></div>
+                </div>
+              `;
+            }).join("");
+          }
+        } else if (msg.type === "violation") {
+          allEvents.unshift(msg.event);
+          renderAlerts();
+        } else if (msg.type === "clip_ready") {
+          const item = allEvents.find(x => x.id === msg.alert_id);
+          if (item) item.clip_url = msg.clip_url;
+          if (msg.recording) allClips.unshift(msg.recording);
+          renderAlerts();
+          renderClips();
+        } else if (msg.type === "recording_saved" || msg.type === "violation_updated") {
+          refreshLists();
+        }
+      };
+      ws.onclose = () => setTimeout(setupWS, 2000);
+    }
+
+    loadInitialStatus();
+    setupWS();
+  </script>
+</body>
+</html>

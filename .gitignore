@@ -17,6 +17,7 @@ datasets/weights/
 runs/
 test_videos/
 alerts/
+recordings/
 
 # Office geçici kilit dosyaları
 ~$*.docx

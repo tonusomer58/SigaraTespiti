@@ -79,12 +79,28 @@ Eğitimden tamamen bağımsız `12` gerçek video üzerinde yapılan testlerde *
 
 ### 1. Ortam Kurulumu
 ```powershell
-pip install ultralytics opencv-python torch numpy tqdm onnx onnxslim onnxruntime-gpu
+pip install ultralytics opencv-python torch numpy tqdm onnx onnxslim onnxruntime-gpu fastapi uvicorn websockets
 ```
 
 > **Not:** Büyük boyutlu ham/işlenmiş veri setleri (`datasets/raw/`, `datasets/processed*/`), eğitilmiş ağırlık dosyaları (`runs/`) ve test videoları (`test_videos/`) `.gitignore` kapsamında depoda yer almamaktadır. Model ağırlıklarınız mevcutsa (`runs/detect/stage5_video_ir/weights/best.pt`) doğrudan tespit motorunu çalıştırabilir veya `datasets/scripts/` altındaki adımlarla hattı sıfırdan üretebilirsiniz.
 
-### 2. Canlı Video / Kamera / RTSP Çalıştırma (`gokboru_detector.py`)
+### 2. Web & Mobil Canlı İzleme Paneli (`gokboru_panel.py` — Sunum ve IP Kamera Modu)
+
+Telefonunuzu canlı IP kameraya dönüştürmek veya çektiğiniz telefon kayıtlarını hem **Web** hem **Mobil** arayüzde canlı tespit/oynatma ile göstermek için:
+
+```powershell
+# Android IP Webcam Wi-Fi akışı ile canlı paneli başlatma
+python gokboru_panel.py --source http://192.168.1.45:8080/video --port 8000
+
+# Veya örnek videoyla başlatıp arayüz içinden telefon kamerasına/kaydına geçme
+python gokboru_panel.py --port 8000
+```
+
+- **Masaüstü Web Paneli:** `http://localhost:8000`
+- **Telefon / Mobil Paneli (Aynı Wi-Fi veya Hotspot üzerinde):** `http://<PC_IP>:8000/mobile` *(başlatma çıktısında otomatik gösterilir)*
+- **Desteklenen Özellikler:** Düşük gecikmeli canlı MJPEG yayın (`/stream`), WebSocket canlı alarm + ByteTrack sayaç akışı (`/ws`), otomatik pre/post H.264 `.mp4` ihlal klibi kaydı, tek tuşla **Canlı Kayıt Başlat/Durdur (REC)**, tarayıcıdan telefon videosu yükleme ve anında yapay zekâ analizi (`/api/upload-video`), **Hatalı Tespit / Güvenlik Devriyesine İlet** işaretleme.
+
+### 3. Canlı Video / Kamera / RTSP Çalıştırma (`gokboru_detector.py` — CLI)
 
 ```powershell
 # Varsayılan web kamerası (source=0)
@@ -119,6 +135,10 @@ python gokboru_detector.py --weights runs/detect/stage5_video_ir/weights/best.pt
 ```text
 SigaraTespiti/
 ├── gokboru_detector.py                       # Ana tespit, ByteTrack, Göreceli-Y ve FSM motoru
+├── gokboru_panel.py                          # FastAPI Web + Mobil canlı yayın, WebSocket ve H.264 kayıt sunucusu
+├── web/
+│   ├── index.html                            # Masaüstü SOC Web Yönetim Paneli
+│   └── mobile.html                           # Mobil uyumlu izleme, alarm ve kayıt uygulaması (/mobile)
 ├── datasets/scripts/
 │   ├── download_*.py                         # Roboflow, Mendeley, COCO, HuggingFace veri indirme betikleri
 │   ├── optimize_image_sizes.py               # Görsel boyut/format optimizasyonu

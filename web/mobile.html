@@ -1,0 +1,358 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
+  <title>GÖKBÖRÜ Mobil — Canlı İzleme ve İhlal Uygulaması</title>
+  <style>
+    :root {
+      --bg: #080d1a;
+      --panel: #10192e;
+      --card: #16223d;
+      --border: #223861;
+      --cyan: #00e5ff;
+      --red: #ef4444;
+      --green: #10b981;
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      max-width: 540px;
+      margin: 0 auto;
+      min-height: 100vh;
+      padding-bottom: 74px;
+      border-left: 1px solid #17233e;
+      border-right: 1px solid #17233e;
+    }
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      background: #0d1629f2;
+      backdrop-filter: blur(8px);
+      border-bottom: 1px solid var(--border);
+      padding: 12px 14px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .live-pill {
+      background: #dc2626;
+      color: #fff;
+      font-size: 12px;
+      font-weight: 800;
+      padding: 5px 12px;
+      border-radius: 999px;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .live-pill.off { background: #475569; }
+    .container { padding: 12px; }
+    .stream-box {
+      background: #040710;
+      border: 1.5px solid var(--cyan);
+      border-radius: 12px;
+      overflow: hidden;
+      margin-bottom: 12px;
+    }
+    .stream-box img { width: 100%; display: block; max-height: 360px; object-fit: contain; }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px;
+      margin-bottom: 12px;
+    }
+    .card h3 {
+      font-size: 13px;
+      color: #38bdf8;
+      letter-spacing: 0.4px;
+      margin-bottom: 10px;
+      text-transform: uppercase;
+    }
+    .meta-line { font-size: 13px; margin-bottom: 6px; line-height: 1.45; }
+    .btn {
+      width: 100%;
+      padding: 12px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--panel);
+      color: var(--text);
+      font-weight: 700;
+      font-size: 14px;
+      cursor: pointer;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      gap: 8px;
+      margin-top: 8px;
+      text-decoration: none;
+    }
+    .btn-red { background: #dc2626; border-color: #f87171; color: #fff; }
+    .btn-cyan { background: #0284c7; border-color: #38bdf8; color: #fff; }
+    .btn-green { background: #059669; border-color: #34d399; color: #fff; }
+    .btn-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; }
+    .tab-view { display: none; }
+    .tab-view.active { display: block; }
+    .bottom-nav {
+      position: fixed;
+      bottom: 0;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 100%;
+      max-width: 540px;
+      background: #0b1324;
+      border-top: 1px solid var(--border);
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      z-index: 30;
+    }
+    .nav-item {
+      background: transparent;
+      border: none;
+      color: var(--muted);
+      padding: 10px 4px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 2px;
+    }
+    .nav-item.active { color: var(--cyan); border-top: 2px solid var(--cyan); }
+    input[type="text"], select {
+      width: 100%;
+      padding: 10px;
+      background: #091021;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      color: var(--text);
+      font-size: 14px;
+      margin-top: 6px;
+    }
+    video { width: 100%; border-radius: 8px; margin-top: 8px; background: #000; }
+    .alert-thumb { width: 100%; border-radius: 8px; margin-bottom: 8px; }
+  </style>
+</head>
+<body>
+  <div class="topbar">
+    <div>
+      <div style="font-weight:800;font-size:15px;">GÖKBÖRÜ Mobil</div>
+      <div id="subInfo" style="font-size:11px;color:var(--muted);">Canlı Olay &amp; Kayıt İzleme</div>
+    </div>
+    <div id="liveBadge" class="live-pill off">● BEKLEMEDE</div>
+  </div>
+
+  <div class="container">
+    <!-- CANLI YAYIN TABI -->
+    <div id="m-live" class="tab-view active">
+      <div class="stream-box">
+        <img src="/stream" alt="GÖKBÖRÜ Mobil Canlı Yayın" />
+      </div>
+
+      <div class="card">
+        <h3>Canlı Yayın ve Telefon Kaydı</h3>
+        <div class="meta-line" id="liveStatsTxt">Durum yükleniyor...</div>
+        <div class="btn-row">
+          <button id="mRecBtn" class="btn btn-red" style="margin-top:0;" onclick="toggleRec()">● Kayıt Başlat</button>
+          <label class="btn btn-green" style="margin-top:0;cursor:pointer;">
+            Telefon Kaydı Yükle
+            <input type="file" accept="video/*" style="display:none;" onchange="uploadFromPhone(this)" />
+          </label>
+        </div>
+        <div id="mUploadMsg" style="font-size:12px;color:var(--cyan);margin-top:6px;"></div>
+      </div>
+
+      <div id="latestViolationCard" class="card" style="display:none;"></div>
+    </div>
+
+    <!-- İHLALLER TABI -->
+    <div id="m-alerts" class="tab-view">
+      <div id="mAlertsList"></div>
+    </div>
+
+    <!-- KAYITLAR TABI -->
+    <div id="m-clips" class="tab-view">
+      <div id="mClipsList"></div>
+    </div>
+
+    <!-- KAMERA AYARI TABI -->
+    <div id="m-settings" class="tab-view">
+      <div class="card">
+        <h3>Kamera / IP Webcam Kaynağı</h3>
+        <p style="font-size:12px;color:var(--muted);">Telefon IP Webcam adresini (<code>http://IP:8080/video</code>) veya yedek videoyu seçin:</p>
+        <input id="mSrcInput" type="text" placeholder="http://192.168.1.45:8080/video" />
+        <select id="mPresetSelect" onchange="if(this.value){document.getElementById('mSrcInput').value=this.value;}">
+          <option value="">-- Hazır Test Videosu / Webcam Seç --</option>
+          <option value="0">PC / USB Kamera (0)</option>
+        </select>
+        <button class="btn btn-cyan" onclick="applySource()">Kaynağa Bağlan</button>
+      </div>
+    </div>
+  </div>
+
+  <nav class="bottom-nav">
+    <button class="nav-item active" onclick="showMobileTab('live', this)">Canlı</button>
+    <button class="nav-item" onclick="showMobileTab('alerts', this)">İhlaller (<span id="mTabAlerts">0</span>)</button>
+    <button class="nav-item" onclick="showMobileTab('clips', this)">Kayıtlar (<span id="mTabClips">0</span>)</button>
+    <button class="nav-item" onclick="showMobileTab('settings', this)">Kamera</button>
+  </nav>
+
+  <script>
+    let mRec = false;
+    let mEvents = [];
+    let mClips = [];
+
+    function showMobileTab(tab, btn) {
+      document.querySelectorAll(".tab-view").forEach(v => v.classList.remove("active"));
+      document.getElementById("m-" + tab).classList.add("active");
+      document.querySelectorAll(".nav-item").forEach(n => n.classList.remove("active"));
+      if (btn) btn.classList.add("active");
+    }
+
+    function violationHtml(ev) {
+      return `
+        <div class="card" style="border-color:${ev.status==='FALSE_POSITIVE'?'#475569':'#ef444488'};">
+          <h3>İHLAL METADATA VE KİŞİ KANITI</h3>
+          ${ev.person_crop_url
+            ? `<div style="display:grid;grid-template-columns:1.3fr 1fr;gap:8px;margin-bottom:8px;">
+                 <img class="alert-thumb" style="margin:0;height:150px;object-fit:cover;" src="${ev.snapshot_url}" />
+                 <img class="alert-thumb" style="margin:0;height:150px;object-fit:contain;background:#070c17;border:1px solid #ef444488;" src="${ev.person_crop_url}" />
+               </div>`
+            : `<img class="alert-thumb" src="${ev.snapshot_url}" />`}
+          <div class="meta-line">• Kaynak: <b>${ev.source}</b></div>
+          <div class="meta-line">• Zaman Damgası: <b>${ev.timestamp}</b></div>
+          <div class="meta-line">• Takip Kimliği: <b>track_id #${ev.track_id}</b> (Kalabalık: ${ev.crowd_person_count || 1} kişi)</div>
+          <div class="meta-line" style="color:#fca5a5;">• Tütün Güven Skoru: <b>${ev.conf}</b> (YOLO11m)</div>
+          <div class="meta-line" style="color:#34d399;">• Göreceli Y: <b>${ev.y_rel}</b> (İzmarit Eşiği &lt; 0.85 KABUL)</div>
+          <div class="meta-line" style="color:#38bdf8;">• Durum: <b>${ev.status}</b></div>
+          ${ev.clip_url ? `<video src="${ev.clip_url}" controls playsinline></video>` : ""}
+          <button class="btn btn-red" onclick="flagMobile('${ev.id}','DISPATCHED')">GÜVENLİK DEVRİYESİNE İLET</button>
+          <button class="btn" onclick="flagMobile('${ev.id}','FALSE_POSITIVE')">Hatalı Alarm Bildir</button>
+        </div>
+      `;
+    }
+
+    function renderMobileData() {
+      document.getElementById("mTabAlerts").textContent = mEvents.length;
+      document.getElementById("mTabClips").textContent = mClips.length;
+
+      const latestEl = document.getElementById("latestViolationCard");
+      if (mEvents.length > 0) {
+        latestEl.style.display = "block";
+        latestEl.innerHTML = violationHtml(mEvents[0]);
+      } else {
+        latestEl.style.display = "none";
+      }
+
+      document.getElementById("mAlertsList").innerHTML = mEvents.length ? mEvents.map(violationHtml).join("") : `<div class="card">Henüz tespit edilen ihlal yok.</div>`;
+      document.getElementById("mClipsList").innerHTML = mClips.length ? mClips.map(c => `
+        <div class="card">
+          <h3>${c.title}</h3>
+          <div class="meta-line" style="color:var(--muted);">${c.timestamp} • ${c.size_mb} MB (${c.kind})</div>
+          <video src="${c.url}" controls playsinline></video>
+          <a class="btn btn-cyan" href="${c.url}" download="${c.filename}">Telefona İndir (.mp4)</a>
+        </div>
+      `).join("") : `<div class="card">Henüz kayıtlı video yok.</div>`;
+    }
+
+    async function refreshMobile() {
+      const [sRes, vRes, cRes] = await Promise.all([fetch("/api/status"), fetch("/api/violations"), fetch("/api/recordings")]);
+      const st = await sRes.json();
+      document.getElementById("mSrcInput").value = st.source || "";
+      const sel = document.getElementById("mPresetSelect");
+      if (sel.options.length <= 2) {
+        (st.preset_videos || []).forEach(v => {
+          const opt = document.createElement("option");
+          opt.value = v.value;
+          opt.textContent = "Video: " + v.label;
+          sel.appendChild(opt);
+        });
+      }
+      mEvents = (await vRes.json()).events || [];
+      mClips = (await cRes.json()).recordings || [];
+      renderMobileData();
+    }
+
+    async function toggleRec() {
+      await fetch(mRec ? "/api/record/stop" : "/api/record/start", {method: "POST"});
+      await refreshMobile();
+    }
+
+    async function flagMobile(id, status) {
+      await fetch(`/api/violations/${id}/flag`, {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({status})
+      });
+      await refreshMobile();
+    }
+
+    async function applySource() {
+      const src = document.getElementById("mSrcInput").value.trim();
+      if (!src) return;
+      await fetch("/api/source", {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({source: src, stride: 1, loop: true, realtime: true})
+      });
+      showMobileTab("live", document.querySelector(".nav-item"));
+    }
+
+    async function uploadFromPhone(inp) {
+      if (!inp.files || !inp.files[0]) return;
+      const f = inp.files[0];
+      const msg = document.getElementById("mUploadMsg");
+      msg.textContent = "Video yükleniyor ve analiz ediliyor...";
+      try {
+        const res = await fetch(`/api/upload-video?filename=${encodeURIComponent(f.name)}&stride=2`, {
+          method: "POST",
+          body: f
+        });
+        const d = await res.json();
+        if (d.ok) {
+          msg.textContent = "Hazır! Kayıtlar sekmesinde oynatabilirsiniz.";
+          await refreshMobile();
+          showMobileTab("clips", document.querySelectorAll(".nav-item")[2]);
+        }
+      } catch (e) {
+        msg.textContent = "Hata: " + e;
+      }
+      inp.value = "";
+    }
+
+    function connectWS() {
+      const proto = location.protocol === "https:" ? "wss" : "ws";
+      const ws = new WebSocket(`${proto}://${location.host}/ws`);
+      ws.onmessage = ev => {
+        const msg = JSON.parse(ev.data);
+        if (msg.type === "telemetry") {
+          const b = document.getElementById("liveBadge");
+          b.textContent = msg.connected ? "• CANLI" : "• BEKLEMEDE";
+          b.className = msg.connected ? "live-pill" : "live-pill off";
+          document.getElementById("subInfo").textContent = `${msg.fps.toFixed(1)} FPS • ${msg.source}`;
+          document.getElementById("liveStatsTxt").textContent = `Bağlantı: ${msg.connection_msg} | FPS: ${msg.fps.toFixed(1)} | Toplam İhlal: ${msg.total_alarms}`;
+          mRec = !!msg.is_recording;
+          document.getElementById("mRecBtn").textContent = mRec ? "■ Kaydı Durdur" : "● Kayıt Başlat";
+        } else if (msg.type === "violation") {
+          if (navigator.vibrate) navigator.vibrate([200, 100, 200]);
+          mEvents.unshift(msg.event);
+          renderMobileData();
+        } else if (msg.type === "clip_ready" || msg.type === "recording_saved" || msg.type === "violation_updated") {
+          refreshMobile();
+        }
+      };
+      ws.onclose = () => setTimeout(connectWS, 2000);
+    }
+
+    refreshMobile();
+    connectWS();
+  </script>
+</body>
+</html>

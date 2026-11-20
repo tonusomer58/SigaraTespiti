@@ -1,4 +1,6 @@
 import argparse
+from datetime import datetime
+import json
 import os
 import time
 from dataclasses import dataclass, field
@@ -61,6 +63,7 @@ class GokboruEngine:
         self.alerts_dir = alerts_dir
         os.makedirs(self.alerts_dir, exist_ok=True)
         self.tracks: Dict[int, TrackState] = {}
+        self.last_violation_packets: List[Dict] = []
 
     def match_cig_to_person(
         self, person_xyxy: Tuple[float, float, float, float], cig_boxes: List[Tuple[float, float, float, float, float]]
@@ -80,7 +83,65 @@ class GokboruEngine:
                     return (cx1, cy1, cx2, cy2, c_conf, y_rel)
         return None
 
-    def process_frame(self, frame, now: Optional[float] = None):
+    def assign_cigs_to_persons(
+        self, persons: List[Tuple[Optional[int], List[float], float]], cigs: List[Tuple[float, float, float, float, float]]
+    ) -> Dict[int, Tuple[float, float, float, float, float, float]]:
+        """Assign each detected cigarette to its single best owner person (prevents neighbor stealing in crowds)."""
+        assigned: Dict[int, Tuple[float, float, float, float, float, float]] = {}
+        for cx1, cy1, cx2, cy2, c_conf in cigs:
+            cig_cx = (cx1 + cx2) / 2.0
+            cig_cy = (cy1 + cy2) / 2.0
+            best_idx = None
+            best_score = None
+            best_y_rel = 0.0
+
+            for idx, (_, p_box, _) in enumerate(persons):
+                px1, py1, px2, py2 = p_box
+                pw = px2 - px1
+                ph = py2 - py1
+                if pw <= 1 or ph <= 1:
+                    continue
+                if not ((px1 - pw * 0.08) <= cig_cx <= (px2 + pw * 0.08)):
+                    continue
+                y_rel = (cig_cy - py1) / ph
+                if not (self.y_rel_min <= y_rel <= self.y_rel_max):
+                    continue
+
+                strict_inside = 0 if (px1 <= cig_cx <= px2) else 1
+                horiz_dist = abs(cig_cx - (px1 + px2) / 2.0) / pw
+                vert_dist = abs(y_rel - 0.30)
+                score = (strict_inside, horiz_dist + 0.4 * vert_dist)
+                if best_score is None or score < best_score:
+                    best_score = score
+                    best_idx = idx
+                    best_y_rel = y_rel
+
+            if best_idx is not None:
+                prev = assigned.get(best_idx)
+                if prev is None or c_conf > prev[4]:
+                    assigned[best_idx] = (cx1, cy1, cx2, cy2, c_conf, best_y_rel)
+        return assigned
+
+    @staticmethod
+    def save_offender_crop(annotated_frame, p_box: List[float], out_path: str) -> str:
+        """Crop the offending person with comfortable margin and upscale tiny crowd cutouts for readability."""
+        h, w = annotated_frame.shape[:2]
+        px1, py1, px2, py2 = map(float, p_box)
+        pw, ph = px2 - px1, py2 - py1
+        pad_x = max(16.0, pw * 0.16)
+        pad_y = max(20.0, ph * 0.12)
+        x1 = max(0, int(px1 - pad_x))
+        y1 = max(0, int(py1 - pad_y))
+        x2 = min(w, int(px2 + pad_x))
+        y2 = min(h, int(py2 + pad_y))
+        crop = annotated_frame[y1:y2, x1:x2]
+        if crop.size > 0 and crop.shape[1] < 280:
+            scale = min(3.0, 320.0 / max(1, crop.shape[1]))
+            crop = cv2.resize(crop, (int(crop.shape[1] * scale), int(crop.shape[0] * scale)), interpolation=cv2.INTER_CUBIC)
+        cv2.imwrite(out_path, crop, [cv2.IMWRITE_JPEG_QUALITY, 94])
+        return out_path
+
+    def process_frame(self, frame, now: Optional[float] = None, source_name: str = "live"):
         if now is None:
             now = time.time()
 
@@ -109,10 +170,12 @@ class GokboruEngine:
                 elif cls_id == 1 and cf >= self.cig_conf:
                     cigs.append((box[0], box[1], box[2], box[3], cf))
 
+        cig_owners = self.assign_cigs_to_persons(persons, cigs)
         triggered_events = []
+        pending_packets = []
         annotated = frame.copy()
 
-        for tid, p_box, p_conf in persons:
+        for p_idx, (tid, p_box, p_conf) in enumerate(persons):
             track_key = tid if tid is not None else -1
             st = self.tracks.setdefault(track_key, TrackState())
             st.last_seen = now
@@ -121,7 +184,7 @@ class GokboruEngine:
                 st.state = "IDLE"
                 st.consecutive_frames = 0
 
-            matched_cig = self.match_cig_to_person(tuple(p_box), cigs)
+            matched_cig = cig_owners.get(p_idx)
 
             if st.state != "COOLDOWN":
                 if matched_cig is not None:
@@ -133,6 +196,7 @@ class GokboruEngine:
                         alert_name = f"violation_id{track_key}_{int(now)}.jpg"
                         alert_path = os.path.join(self.alerts_dir, alert_name)
                         triggered_events.append((track_key, matched_cig, alert_path))
+                        pending_packets.append((track_key, p_box, matched_cig, alert_path))
                 else:
                     # Single-frame motion blur shouldn't wipe prior evidence immediately
                     st.consecutive_frames = max(0, st.consecutive_frames - 1)
@@ -166,9 +230,40 @@ class GokboruEngine:
             if st.state == "TRIGGERED":
                 st.state = "COOLDOWN"
 
-        # Save evidence snapshots after drawing boxes
-        for track_key, _, alert_path in triggered_events:
-            cv2.imwrite(alert_path, annotated)
+        # Save full evidence + cropped offender portrait + Telegram-ready JSON metadata
+        self.last_violation_packets = []
+        for track_key, p_box, matched_cig, alert_path in pending_packets:
+            cv2.imwrite(alert_path, annotated, [cv2.IMWRITE_JPEG_QUALITY, 94])
+            stem = os.path.splitext(alert_path)[0]
+            person_crop_path = f"{stem}_person.jpg"
+            self.save_offender_crop(annotated, p_box, person_crop_path)
+
+            c_conf = float(matched_cig[4])
+            y_rel = float(matched_cig[5])
+            ts_iso = datetime.now().isoformat(timespec="seconds")
+            packet = {
+                "timestamp": ts_iso,
+                "source": source_name,
+                "track_id": track_key,
+                "confidence": round(c_conf, 3),
+                "y_rel": round(y_rel, 3),
+                "crowd_person_count": len(persons),
+                "person_bbox_xyxy": [round(float(x), 1) for x in p_box],
+                "cig_bbox_xyxy": [round(float(x), 1) for x in matched_cig[:4]],
+                "full_image": alert_path,
+                "person_crop_image": person_crop_path,
+                "telegram_caption": (
+                    f"GOKBORU IHLAL ALARMI\n"
+                    f"Kisi Takip ID: #{track_key} (Sahnedeki Kisi: {len(persons)})\n"
+                    f"Guven Skoru: %{int(round(c_conf * 100))} | Goreceli-Y: {y_rel:.2f}\n"
+                    f"Kaynak: {source_name} | Zaman: {ts_iso}"
+                ),
+            }
+            json_path = f"{stem}_telegram.json"
+            with open(json_path, "w", encoding="utf-8") as jf:
+                json.dump(packet, jf, ensure_ascii=False, indent=2)
+            packet["telegram_json"] = json_path
+            self.last_violation_packets.append(packet)
 
         # Garbage-collect stale tracks unseen for >30s
         stale_keys = [k for k, v in self.tracks.items() if now - v.last_seen > 30.0]
@@ -224,11 +319,18 @@ def main():
                 continue
             processed += 1
             sim_now = frame_idx / fps if not str(args.source).isdigit() else None
-            annotated, events = engine.process_frame(frame, now=sim_now)
-            for tid, cig_info, alert_path in events:
+            annotated, events = engine.process_frame(frame, now=sim_now, source_name=os.path.basename(str(args.source)))
+            for idx_ev, (tid, cig_info, alert_path) in enumerate(events):
                 total_alarms += 1
                 t_sec = frame_idx / fps
-                print(f"[ALARM #{total_alarms} | {t_sec:5.1f}s (Kare {frame_idx})] track_id={tid} | conf={cig_info[4]:.2f} | Y_rel={cig_info[5]:.2f} | Kanıt: {alert_path}")
+                pkt = engine.last_violation_packets[idx_ev] if idx_ev < len(engine.last_violation_packets) else {}
+                crop_p = pkt.get("person_crop_image", "")
+                crowd_n = pkt.get("crowd_person_count", "-")
+                print(
+                    f"[ALARM #{total_alarms} | {t_sec:5.1f}s (Kare {frame_idx})] "
+                    f"track_id={tid} | kalabalik={crowd_n} kisi | conf={cig_info[4]:.2f} | Y_rel={cig_info[5]:.2f} | "
+                    f"Sahne: {alert_path} | Kisi Resmi: {crop_p}"
+                )
 
             if writer is not None:
                 writer.write(annotated)
