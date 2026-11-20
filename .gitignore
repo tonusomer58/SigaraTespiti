@@ -1,0 +1,23 @@
+# Python & Cache
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+*.egg-info/
+
+# Büyük Veri Setleri ve Temel Ağırlıklar (~3.3 GB)
+# (datasets/scripts/ altındaki eğitim ve hazırlık kodları repoda tutulur)
+datasets/raw/
+datasets/processed/
+datasets/processed_stage2/
+datasets/processed_stage5/
+datasets/weights/
+
+# Eğitim Çıktıları / Ağırlıklar (~372 MB) ve Geçici Test Çıktıları
+runs/
+test_videos/
+alerts/
+
+# Office geçici kilit dosyaları
+~$*.docx
+~$*.pptx
