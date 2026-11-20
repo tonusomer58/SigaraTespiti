@@ -1,0 +1,145 @@
+# GÖKBÖRÜ — Gerçek Zamanlı Tütün Kullanımı Tespiti ve Erken Uyarı Sistemi
+
+**GÖKBÖRÜ**, kamusal alanlar, kapalı koridorlar ve araç içi/dış mekân kameraları için geliştirilmiş derin öğrenme tabanlı gerçek zamanlı sigara/tütün kullanım tespit ve erken uyarı motorudur.
+
+Sistem yalnızca nesne tespiti yapmakla kalmaz; **çift sınıflı YOLO11 (`person` + `cigarette`)**, **ByteTrack çoklu kişi takibi**, **Göreceli-Y (Relative-Y) İzmarit Filtresi** ve **kademeli sönümlemeli 10 kare doğrulama + 60 saniye cooldown durum makinesi (FSM)** bileşenlerini birleştirerek yerdeki izmaritleri, telefon kenarlarını ve kızılötesi (IR) parlamalarını eler.
+
+---
+
+## Temel Mimari ve Algoritmalar
+
+```mermaid
+flowchart LR
+    A[Video / RTSP / Kamera] --> B[YOLO11m @ 800px\nperson + cigarette]
+    B --> C[ByteTrack\nÇoklu Kişi Takibi]
+    C --> D[Göreceli-Y Filtresi\nY_rel ∈ -0.05 .. 0.85]
+    D --> E[FSM Karar Motoru\n10 Kare + 60s Cooldown]
+    E -->|İhlal Onayı| F[JPEG Kanıt + İşaretli Video + Alarm Logu]
+```
+
+### 1. Göreceli-Y (Relative-Y) İzmarit Filtresi
+`datasets/scripts/stage4_verify_gokboru.py` ve `gokboru_detector.py` içinde çalışan geometrik eşleştirme mantığı, sigaranın merkez koordinatını $(C_x, C_y)$ tespit edilen kişi kutusu $[x_{\min}, y_{\min}, x_{\max}, y_{\max}]$ içinde doğrular:
+
+$$Y_{\text{rel}} = \frac{C_y - y_{\min}}{y_{\max} - y_{\min}}$$
+
+- **Yatay Kapsama:** Sigara merkezi $x_{\min} - 0.08w \le C_x \le x_{\max} + 0.08w$ aralığında olmalıdır.
+- **Dikey Filtre (Alt %15 Zemin Kesme Çizgisi):** Yalnızca $-0.05 \le Y_{\text{rel}} \le 0.85$ bandındaki tespitler aktif kullanım sayılır; yerde/zeminde duran izmaritler ($Y_{\text{rel}} > 0.85$) ve insandan bağımsız nesneler anında elenir.
+
+### 2. Zamansal FSM (`IDLE` → `TRACKING` → `TRIGGERED` → `COOLDOWN`)
+Tek karelik parazitleri bastırmak ve hareket bulanıklığında zincirin kopmasını önlemek için her `track_id` için bağımsız durum makinesi çalışır:
+- Aktif eşleşmede sayaç artar (`consecutive_frames += 1`).
+- Eşleşme kaçırılan tekil karelerde sayaç sıfırlanmak yerine kademeli sönümlenir (`max(0, consecutive_frames - 1)`), sayacın `0`'a inmesiyle `IDLE` durumuna dönülür.
+- Sayaç `10` kareye ulaştığında (`--consec`) alarm tetiklenir, kanıt JPEG karesi kaydedilir ve aynı kişi için `60` saniye `COOLDOWN` uygulanır.
+
+---
+
+## Aşamalı Eğitim ve Veri Hattı (Stage 1 → Stage 5)
+
+Model tek seferde değil, kademeli doğruluk artırımıyla eğitilmiştir:
+
+| Aşama | Betik | Açıklama |
+| :--- | :--- | :--- |
+| **Veri İndirme** | `datasets/scripts/download_datasets.py`, `download_coco_hard_negatives.py`, `download_hf_extra.py` | Roboflow, Mendeley ve COCO hard-negative (telefon, şişe, kupa vb.) verilerinin indirilmesi ve ayıklanması |
+| **Stage 1 (Taban)** | `datasets/scripts/build_unified_dataset.py` | Çift sınıflı (`0: person`, `1: cigarette`) taban eğitim setinin oluşturulması |
+| **Stage 2 (Genişletme)** | `datasets/scripts/stage2_expand_dataset.py` | Çift öğretmen mutabakatı (`IoU >= 0.35`), zor negatif madenciliği ve 2x2/3x3 CCTV sentetik sahneler (`7,535` görsel) |
+| **Stage 3 (Ana Model)** | `datasets/scripts/train_gokboru.py` | `YOLO11m` (`imgsz=800`, `25` epoch) ana model eğitimi (`runs/detect/stage3_final`) |
+| **Stage 4 (Doğrulama & ONNX)** | `datasets/scripts/stage4_verify_gokboru.py` | Görünmeyen `532` test görseli üzerinde Ham YOLO vs GÖKBÖRÜ kıyası ve ONNX dışa aktarımı |
+| **Stage 5 (Video + IR İnce Ayar)** | `datasets/scripts/stage5_build_video_ir_dataset.py` | Sabit `val (729)` ve `test (532)` korunarak `+700` monokrom/IR simülasyonu, `+260` video zor negatif (telefon kenarı, kulak/saç, kahve) ve `+284` çift öğretmen mutabakatlı pozitif video karesi eklenerek toplam **`7,518` train** görseliyle `stage5_video_ir` (`10` epoch, `lr0=0.00025`) ince ayarı |
+
+---
+
+## Performans ve Doğrulama Sonuçları
+
+### Sabit `532` Görünmeyen Test Görseli (`imgsz=800`, `conf=0.35`)
+`251` pozitif ve `281` hard-negatif görsel (`1,592` nesne örneği) üzerindeki ölçüm:
+
+| Metrik | Stage 3 (`stage3_final`) | Stage 5 (`stage5_video_ir`) |
+| :--- | :---: | :---: |
+| **Genel `mAP@0.5`** | `0.8638` | **`0.8741`** |
+| **Genel `mAP@0.5:0.95`** | `0.5082` | **`0.5101`** |
+| **`cigarette` Sınıfı (P / R / `mAP@0.5`)** | `0.883 / 0.844 / 0.881` | **`0.912 / 0.849 / 0.903`** |
+| **Ham YOLO Alarm (P / R / FP Rate)** | `97.4% / 91.2% / 2.14% (6/281)` | **`98.3% / 92.0% / 1.42% (4/281)`** |
+| **GÖKBÖRÜ Göreceli-Y (P / R / FP Rate)** | `97.8% / 89.6% / 1.78% (5/281)` | **`98.7% / 90.4% / 1.07% (3/281)`** |
+
+### Ham Test Videoları Üzerinde Sonuçlar (`gokboru_detector.py` — Stage 5)
+Eğitimden tamamen bağımsız `12` gerçek video üzerinde yapılan testlerde **`8/8` sigara/yürüyüş videosu doğru alarm üretti**, **`4/4` negatif video + sürücü IR negatif kesiti `0` yanlış alarm** verdi:
+
+- **Karışık Sürücü İçi IR + Gündüz (`driver_test_video.mp4`, `--stride 2`):** `31.2 FPS`, IR el/yüz/küpe kesitlerinde `0` yanlış alarm, gerçek sigara sahnesinde `106.5s` (`conf=0.74`, `Y_rel=0.47`).
+- **Yürüyüş Anı Sigara Testleri (`3/3` Doğru):**
+  - Gece kaldırım yürüyüşü (`walk_night_sidewalk_32s.mp4`): `47.2 FPS` — `2.5s` (`conf=0.76`, `Y_rel=0.64`)
+  - Gece karanlık yol yürüyüşü (`walk_road_night_25s.mp4`): `45.7 FPS` — `0.5s` (`conf=0.71`) ve `24.3s` (`conf=0.61`)
+  - Gündüz kalabalık kaldırım (`walk_street_day_15s.mp4`): `42.0 FPS` — `0.6s` (`conf=0.72`, `Y_rel=0.53`)
+- **Diğer Pozitif Sahneler (`4/4` Doğru):** Açık alan e-sigara (`16.9s`, `conf=0.46`), düşük ışık daktilo sahnesi (`0.4s`, `conf=0.69`), yakın çekim koyu sigara (`0.3s`, `conf=0.47`), yağmurlu cam gece (`11.8s`, `conf=0.61`).
+- **Zor Negatif Videolar (`4/4` Temiz — `0` Alarm):** Karanlık koridor yürüyüşü, kalabalık yaya geçidi, ofis kahve bardağı + kalemlik, yüze yakın akıllı telefon görüşmesi.
+- **ONNX Runtime Doğrulaması:** `runs/detect/stage5_video_ir/weights/best.onnx` (`76.8 MB`, `800x800`) dışa aktarıldı ve `onnxruntime-gpu 1.26.0` (`CUDAExecutionProvider`) üzerinde çıkarımı doğrulandı.
+
+---
+
+## Kurulum ve Çalıştırma
+
+### 1. Ortam Kurulumu
+```powershell
+pip install ultralytics opencv-python torch numpy tqdm onnx onnxslim onnxruntime-gpu
+```
+
+> **Not:** Büyük boyutlu ham/işlenmiş veri setleri (`datasets/raw/`, `datasets/processed*/`), eğitilmiş ağırlık dosyaları (`runs/`) ve test videoları (`test_videos/`) `.gitignore` kapsamında depoda yer almamaktadır. Model ağırlıklarınız mevcutsa (`runs/detect/stage5_video_ir/weights/best.pt`) doğrudan tespit motorunu çalıştırabilir veya `datasets/scripts/` altındaki adımlarla hattı sıfırdan üretebilirsiniz.
+
+### 2. Canlı Video / Kamera / RTSP Çalıştırma (`gokboru_detector.py`)
+
+```powershell
+# Varsayılan web kamerası (source=0)
+python gokboru_detector.py
+
+# Video dosyası üzerinde (işaretli çıktı ve kanıt kaydı ile)
+python gokboru_detector.py --source video.mp4 --save-video cikti.mp4 --alerts-dir alerts
+
+# Yüksek FPS (60 fps) videoda kare atlamalı ve penceresiz (headless) çalıştırma
+python gokboru_detector.py --source video.mp4 --stride 2 --headless
+
+# Özel ağırlık veya ONNX / eşik parametreleriyle
+python gokboru_detector.py --weights runs/detect/stage5_video_ir/weights/best.pt --imgsz 800 --cig-conf 0.35 --consec 10
+```
+
+| Argüman | Varsayılan | Açıklama |
+| :--- | :--- | :--- |
+| `--source` | `"0"` | Video yolu, RTSP adresi veya kamera indeksi |
+| `--weights` | `runs/detect/stage5_video_ir/weights/best.pt` | Model ağırlık yolu (yoksa `stage3_final` / `stage1_teacher` fallback) |
+| `--imgsz` | `800` | Çıkarım giriş çözünürlüğü |
+| `--cig-conf` | `0.35` | `cigarette` sınıfı minimum güven eşiği |
+| `--consec` | `10` | Alarm için gereken eşik kare sayısı |
+| `--stride` | `1` | Kare atlama adımı (`60 fps` videolar için `2` önerilir) |
+| `--save-video` | `""` | İşaretli `.mp4` çıktı yolu (opsiyonel) |
+| `--alerts-dir` | `"alerts"` | İhlal anı kanıt JPEG dosyalarının kaydedileceği klasör |
+| `--headless` | `False` | OpenCV önizleme penceresi açmadan çalıştırır |
+
+---
+
+## Depo Yapısı
+
+```text
+SigaraTespiti/
+├── gokboru_detector.py                       # Ana tespit, ByteTrack, Göreceli-Y ve FSM motoru
+├── datasets/scripts/
+│   ├── download_*.py                         # Roboflow, Mendeley, COCO, HuggingFace veri indirme betikleri
+│   ├── optimize_image_sizes.py               # Görsel boyut/format optimizasyonu
+│   ├── build_unified_dataset.py              # Stage 1 çift sınıflı birleşik veri seti oluşturucu
+│   ├── stage2_expand_dataset.py              # Stage 2 çift öğretmen + sentetik CCTV veri genişletme
+│   ├── stage5_build_video_ir_dataset.py      # Stage 5 video zor-negatif & IR domain veri oluşturucu
+│   ├── train_gokboru.py                      # YOLO11 eğitim betiği
+│   └── stage4_verify_gokboru.py              # Test seti mAP / Göreceli-Y ölçümü ve ONNX export
+├── build_full_presentation.py                # Proje sunumu (.pptx) ve görsel diyagram oluşturucu
+├── generate_reports.py                       # Ekip ödev dokümanları (.docx) üretim betiği
+├── presentation_assets/                      # Diyagramlar, grafikler ve sunum görselleri
+├── slide_exports/                            # Dışa aktarılmış 20 adet slayt önizlemesi
+├── GOKBORU_Tutun_Tespiti_Proje_Sunumu_Guncel.pptx
+└── Yazilim_Analizi_Proje_Odevi_*_Guncel.docx
+```
+
+---
+
+## Proje Ekibi (`GÖKBÖRÜ` Takımı)
+Mühendislik Fakültesi — Bilgisayar Mühendisliği Bölümü:
+- **Ömer Tonus**
+- **Melih Başaran**
+- **Emirhan Koç**
+- **Burak Akdemir**
