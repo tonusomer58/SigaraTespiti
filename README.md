@@ -98,7 +98,7 @@ python launcher.py --mode detector --source 0
 pip install -r requirements.txt
 ```
 
-> **Not:** Büyük boyutlu ham/işlenmiş veri setleri (`datasets/raw/`, `datasets/processed*/`), eğitilmiş ağırlık dosyaları (`runs/`) ve test videoları (`test_videos/`) `.gitignore` kapsamında depoda yer almamaktadır. Model ağırlıklarınız mevcutsa (`runs/detect/stage5_video_ir/weights/best.pt`) doğrudan tespit motorunu çalıştırabilir veya `datasets/scripts/` altındaki adımlarla hattı sıfırdan üretebilirsiniz.
+> **Not:** Final eğitimli ağırlık dosyası (`runs/detect/stage5_video_ir/weights/best.pt`, `38.6 MB`) ve varsayılan hafif demo klipleri (`walk_night_sidewalk_32s.mp4`, `walk_street_day_15s.mp4`, `corridor_walking_neg_14s.mp4`) depoya **dahil edilmiştir**; `git clone` sonrası ek indirme yapmadan doğrudan `GOKBORU_Panel_Baslat.bat` veya `python launcher.py` ile çalıştırabilirsiniz. Büyük veri setleri (`datasets/raw/`, `datasets/processed*/`), `best.onnx` (`76.8 MB`) ve ağır test/çıktı videoları `.gitignore` kapsamındadır.
 
 ### 2. Web & Mobil Canlı İzleme Paneli (`gokboru_panel.py` — Sunum ve IP Kamera Modu)
 

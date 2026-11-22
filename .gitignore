@@ -15,9 +15,22 @@ datasets/processed_stage2/
 datasets/processed_stage5/
 datasets/weights/
 
-# Eğitim Çıktıları / Ağırlıklar (~372 MB) ve Geçici Test Çıktıları
-runs/
-test_videos/
+# Eğitim Çıktıları / Büyük Ağırlıklar (~372 MB) — Yalnızca final Stage 5 best.pt (38.6 MB) repoya dahil
+runs/*
+!runs/detect/
+runs/detect/*
+!runs/detect/stage5_video_ir/
+runs/detect/stage5_video_ir/*
+!runs/detect/stage5_video_ir/weights/
+runs/detect/stage5_video_ir/weights/*
+!runs/detect/stage5_video_ir/weights/best.pt
+
+# Büyük test/çıktı videoları hariç — Varsayılan hafif demo klipleri repoya dahil (~3.1 MB)
+test_videos/*
+!test_videos/walk_night_sidewalk_32s.mp4
+!test_videos/walk_street_day_15s.mp4
+!test_videos/corridor_walking_neg_14s.mp4
+
 alerts/
 recordings/
 
