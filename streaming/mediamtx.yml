@@ -1,0 +1,78 @@
+###############################################################################
+# GÖKBÖRÜ AI — MediaMTX Canlı Medya Dağıtım Yapılandırması
+# Melih Başaran — İP 3.3 (RTSP -> WebRTC & Low-Latency HLS)
+# Hedef Gecikme: < 500 ms (WebRTC WHEP) & < 1.5 s (LL-HLS)
+###############################################################################
+
+# --- Genel Ayarlar ---
+logLevel: info
+logDestinations: [stdout]
+
+# --- RTSP Sunucusu (Kamera Girişleri) ---
+rtsp: yes
+rtspDisable: no
+protocols: [tcp, udp]
+rtspAddress: :8554
+rtspsAddress: :8322
+rtpAddress: :8000
+rtcpAddress: :8001
+
+# --- WebRTC / WHEP Sunucusu (<500 ms Ultra Düşük Gecikme) ---
+webrtc: yes
+webrtcDisable: no
+webrtcAddress: :8889
+webrtcEncryption: no
+webrtcServerKey: ""
+webrtcServerCert: ""
+webrtcLocalUDPAddress: :8189
+webrtcIPsFromInterfaces: yes
+webrtcAdditionalHosts: []
+# STUN sunucuları (NAT / Firewall arkasındaki istemciler için)
+webrtcICEServers2:
+  - url: stun:stun.l.google.com:19302
+  - url: stun:stun1.l.google.com:19302
+
+# --- HLS Sunucusu (Mobil / Safari Fallback) ---
+hls: yes
+hlsDisable: no
+hlsAddress: :8888
+# Düşük Gecikmeli HLS (LL-HLS) Ayarları
+hlsVariant: lowLatency
+hlsSegmentCount: 5
+hlsSegmentDuration: 1s
+hlsPartDuration: 200ms
+hlsSegmentMaxSize: 50M
+hlsAllowOrigin: "*"
+
+# --- RTMP Sunucusu ---
+rtmp: no
+
+# --- RESTful Yönetim API'si & Metrikler ---
+api: yes
+apiAddress: :9997
+
+metrics: yes
+metricsAddress: :9998
+
+# --- Yayın Yolları (Paths) ---
+paths:
+  # Genel Şablon (Herhangi bir kamera veya yayıncı için dinamik yol)
+  all_others:
+    source: publisher
+    sourceOnDemand: no
+    record: no
+
+  # 1. Turnike / Ana Giriş Kamerası
+  cam1:
+    source: publisher
+    # İsteğe bağlı otomatik RTSP çekme modu:
+    # source: rtsp://kamera-ip:554/ch0
+    # sourceOnDemand: yes
+
+  # 2. Yangın Merdiveni ve Koridor Kamerası
+  cam2:
+    source: publisher
+
+  # 3. Akıllı Telefon / Saha Canlı Yayını (IP Webcam / Larix Broadcaster)
+  phone:
+    source: publisher

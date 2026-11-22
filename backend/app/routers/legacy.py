@@ -1,0 +1,304 @@
+import asyncio
+import glob
+import json
+import os
+import re
+import socket
+import time
+from datetime import datetime
+from typing import Any, Dict, List, Optional
+from fastapi import APIRouter, Depends, HTTPException, Request, WebSocket, WebSocketDisconnect
+from fastapi.responses import HTMLResponse, StreamingResponse
+from pydantic import BaseModel
+from sqlalchemy.orm import Session
+
+from backend.app.config import settings
+from backend.app.database import get_db, SessionLocal
+from backend.app.models.violation import Violation
+from backend.app.models.camera import Camera
+
+router = APIRouter(tags=["GÖKBÖRÜ Web & Mobil Yönetim Konsolu (Legacy Uyum)"])
+
+# Canlı sistem referansı (app/main.py tarafından atanacak)
+active_system = None
+
+
+def get_lan_ips() -> List[str]:
+    """Return local LAN IPv4 addresses so user can open the mobile panel from phone."""
+    ips: List[str] = []
+    try:
+        for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET):
+            ip = info[4][0]
+            if not ip.startswith("127.") and ip not in ips:
+                ips.append(ip)
+    except Exception:
+        pass
+    try:
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        s.connect(("8.8.8.8", 80))
+        ip = s.getsockname()[0]
+        s.close()
+        if not ip.startswith("127.") and ip not in ips:
+            ips.insert(0, ip)
+    except Exception:
+        pass
+    return ips or ["127.0.0.1"]
+
+
+class SourceReq(BaseModel):
+    source: str
+    stride: int = 1
+    loop: bool = True
+    realtime: bool = True
+
+
+class ConfigReq(BaseModel):
+    cig_conf: float = 0.35
+    consec: int = 10
+
+
+class FlagReq(BaseModel):
+    status: str  # CONFIRMED | DISPATCHED | FALSE_POSITIVE
+
+
+@router.get("/", response_class=HTMLResponse, include_in_schema=False)
+async def index_page():
+    index_file = os.path.join(settings.WEB_DIR, "index.html")
+    if os.path.exists(index_file):
+        with open(index_file, "r", encoding="utf-8") as f:
+            return f.read()
+    return "<h1>GÖKBÖRÜ AI — Web Paneli Bulunamadı</h1>"
+
+
+@router.get("/mobile", response_class=HTMLResponse, include_in_schema=False)
+async def mobile_page():
+    mob_file = os.path.join(settings.WEB_DIR, "mobile.html")
+    if os.path.exists(mob_file):
+        with open(mob_file, "r", encoding="utf-8") as f:
+            return f.read()
+    return "<h1>GÖKBÖRÜ AI — Mobil Paneli Bulunamadı</h1>"
+
+
+@router.get("/stream", include_in_schema=False)
+def mjpeg_stream():
+    """Düşük bant genişliği veya tarayıcı doğrudan MJPEG akış desteği."""
+    if active_system is None:
+        raise HTTPException(status_code=503, detail="AI Akış motoru henüz hazır değil.")
+
+    def frame_generator():
+        last_seq = -1
+        last_sent_t = 0.0
+        while True:
+            with active_system.jpeg_cond:
+                if active_system.latest_jpeg_seq == last_seq:
+                    active_system.jpeg_cond.wait(timeout=0.5)
+                jpg = active_system.latest_jpeg
+                seq = active_system.latest_jpeg_seq
+            now_t = time.time()
+            if jpg is not None and (seq != last_seq or (now_t - last_sent_t) >= 1.5):
+                last_seq = seq
+                last_sent_t = now_t
+                yield (
+                    b"--frame\r\n"
+                    b"Content-Type: image/jpeg\r\n"
+                    + f"Content-Length: {len(jpg)}\r\n\r\n".encode("ascii")
+                    + jpg
+                    + b"\r\n"
+                )
+
+    return StreamingResponse(
+        frame_generator(),
+        media_type="multipart/x-mixed-replace; boundary=frame",
+        headers={
+            "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0",
+            "Pragma": "no-cache",
+            "X-Accel-Buffering": "no",
+        },
+    )
+
+
+@router.websocket("/ws")
+async def ws_endpoint(websocket: WebSocket):
+    await websocket.accept()
+    if active_system is not None:
+        active_system.ws_clients.add(websocket)
+    try:
+        while True:
+            await websocket.receive_text()
+    except WebSocketDisconnect:
+        if active_system is not None:
+            active_system.ws_clients.discard(websocket)
+    except Exception:
+        if active_system is not None:
+            active_system.ws_clients.discard(websocket)
+
+
+@router.get("/api/status", summary="Sistem ve Telemetri Durumu")
+def api_status(db: Session = Depends(get_db)):
+    ips = get_lan_ips()
+    test_videos_dir = os.path.join(settings.BASE_DIR, "test_videos")
+    presets = [
+        {"label": os.path.basename(p), "value": f"test_videos/{os.path.basename(p)}"}
+        for p in sorted(glob.glob(os.path.join(test_videos_dir, "*.mp4")))
+        if "_annotated" not in p
+    ]
+
+    total_violations = db.query(Violation).count()
+
+    if active_system is not None:
+        return {
+            "connected": active_system.connected,
+            "running": active_system.running,
+            "source": active_system.source,
+            "stride": active_system.stride,
+            "loop": active_system.loop_file,
+            "realtime": active_system.realtime_file,
+            "connection_msg": active_system.connection_msg,
+            "fps": round(active_system.fps, 1),
+            "is_recording": active_system.manual_rec_writer is not None,
+            "cig_conf": active_system.engine.cig_conf,
+            "consec": active_system.engine.consecutive_threshold,
+            "total_alarms": total_violations,
+            "total_clips": len(active_system.clips),
+            "lan_urls": [f"http://{ip}:{settings.PORT}" for ip in ips],
+            "mobile_urls": [f"http://{ip}:{settings.PORT}/mobile" for ip in ips],
+            "preset_videos": presets,
+            "mediamtx_webrtc": f"http://localhost:{settings.MEDIAMTX_WEBRTC_PORT}/cam1/whep",
+            "mediamtx_hls": f"http://localhost:{settings.MEDIAMTX_HLS_PORT}/cam1/index.m3u8"
+        }
+    return {
+        "connected": False,
+        "running": False,
+        "source": "N/A",
+        "connection_msg": "Beklemede",
+        "fps": 0.0,
+        "is_recording": False,
+        "total_alarms": total_violations,
+        "lan_urls": [f"http://{ip}:{settings.PORT}" for ip in ips],
+        "mobile_urls": [f"http://{ip}:{settings.PORT}/mobile" for ip in ips],
+        "preset_videos": presets,
+    }
+
+
+@router.post("/api/source", summary="Video Kaynağını Değiştir")
+def api_switch_source(req: SourceReq):
+    if active_system is None:
+        raise HTTPException(status_code=503, detail="AI Akış motoru hazır değil.")
+    active_system.start_stream(source=req.source, stride=req.stride, loop_file=req.loop, realtime_file=req.realtime)
+    return {"ok": True, "source": active_system.source}
+
+
+@router.post("/api/stop", summary="Akışı Durdur")
+def api_stop_stream():
+    if active_system is not None:
+        active_system.stop_stream()
+    return {"ok": True}
+
+
+@router.post("/api/config", summary="Model Eşiklerini Güncelle")
+def api_update_config(req: ConfigReq):
+    if active_system is None:
+        raise HTTPException(status_code=503, detail="AI Akış motoru hazır değil.")
+    with active_system.engine_lock:
+        active_system.engine.cig_conf = max(0.15, min(0.90, float(req.cig_conf)))
+        active_system.engine.consecutive_threshold = max(1, min(30, int(req.consec)))
+    return {"ok": True, "cig_conf": active_system.engine.cig_conf, "consec": active_system.engine.consecutive_threshold}
+
+
+@router.post("/api/record/start")
+def api_rec_start():
+    if active_system is None:
+        raise HTTPException(status_code=503, detail="AI Akış motoru hazır değil.")
+    return active_system.start_manual_recording()
+
+
+@router.post("/api/record/stop")
+def api_rec_stop():
+    if active_system is None:
+        raise HTTPException(status_code=503, detail="AI Akış motoru hazır değil.")
+    rec = active_system.stop_manual_recording()
+    return {"recording": False, "clip": rec}
+
+
+@router.get("/api/violations", summary="Tüm İhlaller (PostgreSQL Destekli)")
+def api_violations(db: Session = Depends(get_db)):
+    """Ön yüzün beklediği JSON formatında ihlalleri PostgreSQL'den döner."""
+    violations = db.query(Violation).order_by(Violation.timestamp.desc()).limit(200).all()
+    events_list = []
+    for v in violations:
+        events_list.append({
+            "id": v.id,
+            "timestamp": v.timestamp.strftime("%Y-%m-%d %H:%M:%S"),
+            "track_id": v.track_id,
+            "conf": v.conf,
+            "y_rel": v.y_rel,
+            "crowd_person_count": v.crowd_person_count,
+            "source": v.source,
+            "snapshot_url": v.snapshot_url,
+            "person_crop_url": v.person_crop_url,
+            "telegram_json_url": v.telegram_json_url,
+            "telegram_caption": v.telegram_caption,
+            "clip_url": v.clip_url,
+            "status": v.status
+        })
+    return {"events": events_list}
+
+
+@router.post("/api/violations/{alert_id}/flag", summary="İhlal Durumu Güncelle (PostgreSQL)")
+def api_flag_violation(alert_id: str, req: FlagReq, db: Session = Depends(get_db)):
+    v = db.query(Violation).filter(Violation.id == alert_id).first()
+    if not v:
+        raise HTTPException(status_code=404, detail="İhlal bulunamadı")
+
+    v.status = req.status
+    db.commit()
+    db.refresh(v)
+
+    ev_dict = {
+        "id": v.id,
+        "timestamp": v.timestamp.strftime("%Y-%m-%d %H:%M:%S"),
+        "track_id": v.track_id,
+        "conf": v.conf,
+        "y_rel": v.y_rel,
+        "status": v.status,
+        "snapshot_url": v.snapshot_url,
+        "clip_url": v.clip_url
+    }
+    if active_system is not None:
+        active_system.broadcast_ws({"type": "violation_updated", "event": ev_dict})
+
+    return {"ok": True, "event": ev_dict}
+
+
+@router.get("/api/recordings")
+def api_recordings():
+    if active_system is not None:
+        return {"recordings": active_system.clips}
+    return {"recordings": []}
+
+
+@router.post("/api/upload-video")
+async def api_upload_video(request: Request, filename: str = "telefon_kaydi.mp4", stride: int = 2):
+    if active_system is None:
+        raise HTTPException(status_code=503, detail="AI Akış motoru hazır değil.")
+    safe_name = re.sub(r"[^A-Za-z0-9_.-]+", "_", os.path.basename(filename)) or "telefon_kaydi.mp4"
+    raw_path = os.path.join(settings.UPLOADS_DIR, f"{datetime.now().strftime('%Y%m%d_%H%M%S')}_{safe_name}")
+    with open(raw_path, "wb") as f:
+        async for chunk in request.stream():
+            f.write(chunk)
+    if os.path.getsize(raw_path) < 1024:
+        raise HTTPException(status_code=400, detail="Boş veya geçersiz video dosyası")
+    rec = await asyncio.to_thread(active_system.process_uploaded_video, raw_path, safe_name, max(1, min(4, stride)))
+    return {"ok": True, "recording": rec}
+
+
+@router.post("/api/clear-history")
+def api_clear_history(db: Session = Depends(get_db)):
+    db.query(Violation).delete()
+    db.commit()
+    if active_system is not None:
+        active_system.events.clear()
+        active_system.clips.clear()
+        active_system._save_json(settings.EVENTS_JSON, [])
+        active_system._save_json(settings.CLIPS_JSON, [])
+    return {"ok": True}

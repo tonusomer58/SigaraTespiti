@@ -22,3 +22,6 @@ recordings/
 # Office geçici kilit dosyaları
 ~$*.docx
 ~$*.pptx
+
+# Ortam Değişkenleri
+.env

@@ -199,6 +199,52 @@ class GokboruLiveSystem:
             json.dump(data, f, ensure_ascii=False, indent=2)
         os.replace(tmp, path)
 
+    def _persist_violation_to_db(self, ev: Dict[str, Any]):
+        """Yeni tespit edilen ihlali PostgreSQL / SQLAlchemy `ihlaller` tablosuna kaydeder ve bildirim tetikler."""
+        try:
+            from backend.app.database import SessionLocal
+            from backend.app.models import Violation, Camera
+            with SessionLocal() as db:
+                cam = db.query(Camera).first()
+                cam_id = cam.id if cam else 1
+                cam_name = cam.name if cam else "Güvenlik Kamerası"
+                cam_loc = cam.location if cam else "Kapalı Alan"
+                v = Violation(
+                    id=ev["id"],
+                    camera_id=cam_id,
+                    track_id=int(ev.get("track_id", 0)),
+                    timestamp=datetime.now(),
+                    conf=float(ev.get("conf", 0.0)),
+                    y_rel=float(ev.get("y_rel", 0.0)),
+                    crowd_person_count=int(ev.get("crowd_person_count", 1)),
+                    source=str(ev.get("source", "")),
+                    snapshot_url=ev.get("snapshot_url", ""),
+                    person_crop_url=ev.get("person_crop_url"),
+                    clip_url=ev.get("clip_url"),
+                    status=ev.get("status", "CONFIRMED"),
+                    telegram_caption=ev.get("telegram_caption", ""),
+                    telegram_json_url=ev.get("telegram_json_url")
+                )
+                db.add(v)
+                db.commit()
+
+            try:
+                from backend.queue.memory_queue import memory_queue
+                if self.ws_loop is not None:
+                    asyncio.run_coroutine_threadsafe(
+                        memory_queue.enqueue(
+                            violation_dict=ev,
+                            channels=["telegram", "fcm"],
+                            camera_name=cam_name,
+                            location=cam_loc
+                        ),
+                        self.ws_loop
+                    )
+            except Exception:
+                pass
+        except Exception:
+            pass
+
     def broadcast_ws(self, payload: Dict[str, Any]):
         if self.ws_loop is None or not self.ws_clients:
             return
@@ -599,6 +645,7 @@ class GokboruLiveSystem:
             }
             self.events.insert(0, ev)
             self._save_json(EVENTS_JSON, self.events[:200])
+            self._persist_violation_to_db(ev)
             self.broadcast_ws({"type": "violation", "event": ev})
 
             # Start pre/post violation H.264 clip if none active

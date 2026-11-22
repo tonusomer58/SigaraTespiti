@@ -100,7 +100,64 @@ python gokboru_panel.py --port 8000
 - **Telefon / Mobil Paneli (Aynı Wi-Fi veya Hotspot üzerinde):** `http://<PC_IP>:8000/mobile` *(başlatma çıktısında otomatik gösterilir)*
 - **Desteklenen Özellikler:** Düşük gecikmeli canlı MJPEG yayın (`/stream`), WebSocket canlı alarm + ByteTrack sayaç akışı (`/ws`), otomatik pre/post H.264 `.mp4` ihlal klibi kaydı, tek tuşla **Canlı Kayıt Başlat/Durdur (REC)**, tarayıcıdan telefon videosu yükleme ve anında yapay zekâ analizi (`/api/upload-video`), **Hatalı Tespit / Güvenlik Devriyesine İlet** işaretleme.
 
-### 3. Canlı Video / Kamera / RTSP Çalıştırma (`gokboru_detector.py` — CLI)
+### 3. Modüler Backend, Canlı Akış & Çok Kanallı Bildirim Mimarisi (Melih Başaran — İP 3 & İP 4)
+
+Sistem mimarisi, yüksek eşzamanlılık ve endüstriyel dağıtım için **PostgreSQL + SQLAlchemy ORM**, **MediaMTX WebRTC/HLS**, **TensorRT FP16 Optimizasyonu**, **Telegram Bot + FCM Push Bildirimleri** ve **Redis / Celery Kuyruğu** ile modüler FastAPI yapısına taşınmıştır:
+
+```mermaid
+flowchart TD
+    Cam[IP Kamera / RTSP / Telefon] --> MediaMTX[MediaMTX Medya Sunucusu\nWebRTC & HLS <500ms]
+    MediaMTX --> WebFront[Web SOC Paneli & Mobil]
+    Cam --> AI[AI Engine\nTensorRT FP16 @ 800x800]
+    AI -->|İhlal Doğrulandı| API[FastAPI Modüler Backend\nSwagger / OpenAPI 3.0]
+    API --> DB[(PostgreSQL 16\nSQLAlchemy ORM)]
+    API --> Redis[(Redis 7 Kuyruğu)]
+    Redis --> Worker[Celery Worker\nExponential Backoff Retry]
+    Worker --> TG[Telegram Bot API\nFotoğraf + Konum + Butonlar]
+    Worker --> FCM[Firebase FCM SDK\nZengin Push Bildirimi]
+    API -->|WebSocket| WebFront
+```
+
+#### Bileşenler ve Çalıştırma Komutları:
+1. **Modüler FastAPI Backend Başlatma:**
+   ```powershell
+   python run_backend.py --port 8000
+   ```
+   - Swagger / OpenAPI Dokümantasyonu: `http://localhost:8000/docs`
+   - ReDoc Dokümantasyonu: `http://localhost:8000/redoc`
+   - Tablolar: `kameralar`, `ihlaller`, `bildirim_loglari`, `kullanicilar`
+
+2. **RTSP → WebRTC / HLS Akış Sunucusu (MediaMTX):**
+   - Yapılandırma: `streaming/mediamtx.yml` (Portlar: RTSP `8554`, WebRTC WHEP `8889` [<500ms], HLS `8888`, API `9997`)
+   - Test Akış Köprüsü: `python streaming/stream_publisher.py --input test_videos/walk_night_sidewalk_32s.mp4 --stream-key cam1`
+
+3. **TensorRT FP16 Optimizasyonu (`best.onnx` -> `best.engine`):**
+   ```powershell
+   # TensorRT FP16 derleme
+   python optimization/export_tensorrt.py --onnx runs/detect/stage5_video_ir/weights/best.onnx --output runs/detect/stage5_video_ir/weights/best.engine
+   # Model çıkarım benchmark kıyaslaması
+   python optimization/benchmark.py
+   ```
+
+4. **Çok Kanallı Bildirim & Kuyruk (Telegram & FCM & Celery):**
+   - `backend/notifications/telegram_service.py`: Çerçeveli JPEG fotoğraf, kamera konumu, saat ve inline aksiyon butonları (`[✅ İhlali Doğrula]`, `[❌ Yanlış Alarm]`).
+   - `backend/notifications/fcm_service.py`: Mobil güvenlik ekiplerine anlık FCM Rich Push bildirimi.
+   - `backend/queue/tasks.py`: Celery + Redis üzerinden 5 yeniden deneme ve üstel geri çekilme (`retry_backoff=True`) mekanizması.
+
+5. **Docker Tek Komutla Dağıtım (`docker-compose.yml`):**
+   ```bash
+   docker compose up -d
+   ```
+   6 mikroservisi (PostgreSQL, Redis, MediaMTX, FastAPI Backend, Celery Worker ve NVIDIA GPU destekli AI Engine) tek hamlede ayağa kaldırır.
+
+6. **Doğrulama ve Test Suite:**
+   ```powershell
+   python verify_melih_tasks.py
+   ```
+
+---
+
+### 4. Canlı Video / Kamera / RTSP Çalıştırma (`gokboru_detector.py` — CLI)
 
 ```powershell
 # Varsayılan web kamerası (source=0)

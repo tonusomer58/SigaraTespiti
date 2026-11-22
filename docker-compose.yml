@@ -1,0 +1,163 @@
+version: "3.9"
+
+services:
+  # ============================================================================
+  # 1. PostgreSQL 16 Veritabanı (Kalıcı Depolama - İP 3.1 & 3.2)
+  # ============================================================================
+  postgres:
+    image: postgres:16-alpine
+    container_name: gokboru-postgres
+    restart: always
+    environment:
+      POSTGRES_USER: gokboru_user
+      POSTGRES_PASSWORD: gokboru_secure_pass_2026
+      POSTGRES_DB: gokboru_db
+    ports:
+      - "5432:5432"
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+      - ./docker/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U gokboru_user -d gokboru_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    networks:
+      - gokboru-net
+
+  # ============================================================================
+  # 2. Redis 7 (Celery Asenkron Kuyruk & Önbellek - İP 4.5)
+  # ============================================================================
+  redis:
+    image: redis:7-alpine
+    container_name: gokboru-redis
+    restart: always
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    networks:
+      - gokboru-net
+
+  # ============================================================================
+  # 3. MediaMTX / go2rtc (RTSP -> WebRTC & HLS Medya Sunucusu - İP 3.3)
+  # ============================================================================
+  mediamtx:
+    image: bluenviron/mediamtx:latest
+    container_name: gokboru-mediamtx
+    restart: always
+    volumes:
+      - ./streaming/mediamtx.yml:/mediamtx.yml:ro
+    ports:
+      - "8554:8554"       # RTSP Giriş / Çıkış
+      - "8888:8888"       # Low-Latency HLS
+      - "8889:8889"       # WebRTC WHEP (<500ms)
+      - "8189:8189/udp"   # WebRTC UDP Portu
+      - "9997:9997"       # REST API
+    networks:
+      - gokboru-net
+
+  # ============================================================================
+  # 4. GÖKBÖRÜ FastAPI Backend & REST API (İP 3.1, 3.2, 3.5)
+  # ============================================================================
+  gokboru-api:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.api
+    container_name: gokboru-api
+    restart: always
+    environment:
+      - DATABASE_URL=postgresql://gokboru_user:gokboru_secure_pass_2026@postgres:5432/gokboru_db
+      - REDIS_URL=redis://redis:6379/0
+      - CELERY_BROKER_URL=redis://redis:6379/0
+      - CELERY_RESULT_BACKEND=redis://redis:6379/1
+      - MEDIAMTX_HOST=mediamtx
+      - TELEGRAM_ENABLED=true
+      - FCM_ENABLED=true
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./recordings:/app/recordings
+      - ./web:/app/web
+      - ./test_videos:/app/test_videos
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      mediamtx:
+        condition: service_started
+    networks:
+      - gokboru-net
+
+  # ============================================================================
+  # 5. Celery Asenkron Bildirim İşçisi (Telegram & FCM Retry Kuyruğu - İP 4.5)
+  # ============================================================================
+  celery-worker:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.api
+    container_name: gokboru-celery-worker
+    restart: always
+    command: ["celery", "-A", "backend.queue.celery_app", "worker", "--loglevel=info", "-Q", "notifications,video_processing", "-c", "4"]
+    environment:
+      - DATABASE_URL=postgresql://gokboru_user:gokboru_secure_pass_2026@postgres:5432/gokboru_db
+      - REDIS_URL=redis://redis:6379/0
+      - CELERY_BROKER_URL=redis://redis:6379/0
+      - CELERY_RESULT_BACKEND=redis://redis:6379/1
+    volumes:
+      - ./recordings:/app/recordings
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - gokboru-net
+
+  # ============================================================================
+  # 6. GÖKBÖRÜ AI Motoru (TensorRT FP16 / ONNX / GPU Hızlandırma - İP 3.4 & 3.6)
+  # ============================================================================
+  gokboru-ai:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.ai
+    container_name: gokboru-ai
+    restart: unless-stopped
+    environment:
+      - API_URL=http://gokboru-api:8000
+      - AI_ENGINE_TYPE=tensorrt_fp16
+      - MEDIAMTX_HOST=mediamtx
+    volumes:
+      - ./runs:/app/runs
+      - ./recordings:/app/recordings
+      - ./test_videos:/app/test_videos
+    depends_on:
+      - gokboru-api
+      - mediamtx
+    # NVIDIA Container Toolkit ile GPU Passthrough Desteği
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    networks:
+      - gokboru-net
+
+volumes:
+  pg_data:
+    name: gokboru_postgres_data
+  redis_data:
+    name: gokboru_redis_data
+
+networks:
+  gokboru-net:
+    name: gokboru_network
+    driver: bridge
