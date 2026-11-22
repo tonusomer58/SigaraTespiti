@@ -29,9 +29,15 @@ export default function LiveCameraGrid({
   uploadStatus,
   activeTracks,
 }) {
-  const [gridMode, setGridMode] = useState("2x2"); // 1x1 | 2x2 | 3x3
+  const [gridMode, setGridMode] = useState("1x1"); // 1x1 | 2x2 | 3x3
   const [focusedCamId, setFocusedCamId] = useState(null);
   const [streamNonce, setStreamNonce] = useState(1);
+
+  React.useEffect(() => {
+    if (cameras && cameras.length > 1) {
+      setGridMode((prev) => (prev === "1x1" ? "2x2" : prev));
+    }
+  }, [cameras?.length]);
 
   const slotCount = gridMode === "1x1" ? 1 : gridMode === "2x2" ? 4 : 9;
 
@@ -218,7 +224,10 @@ export default function LiveCameraGrid({
               className="flex-1 bg-[#080e1e] border border-[#1e3358] text-slate-200 px-2.5 py-1.5 rounded-lg text-xs"
             >
               <option value="">-- Hazır Kaynak Seçin --</option>
-              <option value="0">Bilgisayar / USB Kamera (0)</option>
+              <option value="0">Bilgisayar / Dahili Kamera (0)</option>
+              <option value="1">Harici / Sanal Kamera (1)</option>
+              <option value="2">Harici / Sanal Kamera (2)</option>
+              <option value="3">DroidCam / Sanal Kamera (3)</option>
               {(presetVideos || []).map((v) => (
                 <option key={v.value} value={v.value}>
                   Video: {v.label}

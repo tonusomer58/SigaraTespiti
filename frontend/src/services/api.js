@@ -72,10 +72,10 @@ export const api = {
         cameras: [
           {
             id: 1,
-            name: "Ana Canlı Akış (Kamera 1)",
+            name: "GÖKBÖRÜ Canlı AI Akışı",
             location: "Aktif Kaynak",
-            rtsp_url: "0",
-            stream_key: "cam1",
+            rtsp_url: "",
+            stream_key: "live",
             is_active: true,
             webrtc_url: null,
             hls_url: null,

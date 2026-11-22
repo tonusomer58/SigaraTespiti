@@ -52,6 +52,8 @@ class GokboruEngine:
                 raise FileNotFoundError(f"Model ağırlığı bulunamadı: {weights_path}")
 
         self.device = 0 if torch.cuda.is_available() else "cpu"
+        if self.device != "cpu":
+            torch.backends.cudnn.benchmark = True
         self.model = YOLO(weights_path)
         self.imgsz = imgsz
         self.person_conf = person_conf
@@ -64,6 +66,30 @@ class GokboruEngine:
         os.makedirs(self.alerts_dir, exist_ok=True)
         self.tracks: Dict[int, TrackState] = {}
         self.last_violation_packets: List[Dict] = []
+        self.last_overlays: List[Dict] = []
+
+    @staticmethod
+    def draw_overlays(frame, overlays: List[Dict]):
+        """Draw cached detection/FSM overlays onto a live frame in-place (<0.3 ms)."""
+        if not overlays:
+            return frame
+        fh, fw = frame.shape[:2]
+        for ov in overlays:
+            sw, sh = ov.get("src_wh", (fw, fh))
+            sx = fw / float(max(1, sw))
+            sy = fh / float(max(1, sh))
+            px1, py1, px2, py2 = ov["p_box"]
+            px1, py1, px2, py2 = int(px1 * sx), int(py1 * sy), int(px2 * sx), int(py2 * sy)
+            color = ov["color"]
+            cv2.rectangle(frame, (px1, py1), (px2, py2), color, 2)
+            cv2.putText(frame, ov["label"], (px1, max(20, py1 - 8)), cv2.FONT_HERSHEY_SIMPLEX, 0.55, color, 2)
+            cig = ov.get("cig")
+            if cig is not None:
+                cx1, cy1, cx2, cy2 = cig["box"]
+                cx1, cy1, cx2, cy2 = int(cx1 * sx), int(cy1 * sy), int(cx2 * sx), int(cy2 * sy)
+                cv2.rectangle(frame, (cx1, cy1), (cx2, cy2), (0, 255, 0), 2)
+                cv2.putText(frame, cig["label"], (cx1, max(15, cy1 - 6)), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 255, 0), 2)
+        return frame
 
     def match_cig_to_person(
         self, person_xyxy: Tuple[float, float, float, float], cig_boxes: List[Tuple[float, float, float, float, float]]
@@ -173,6 +199,8 @@ class GokboruEngine:
         cig_owners = self.assign_cigs_to_persons(persons, cigs)
         triggered_events = []
         pending_packets = []
+        overlays: List[Dict] = []
+        fh_src, fw_src = frame.shape[:2]
         annotated = frame.copy()
 
         for p_idx, (tid, p_box, p_conf) in enumerate(persons):
@@ -214,21 +242,34 @@ class GokboruEngine:
             label = f"ID:{track_key} [{st.state} {st.consecutive_frames}/{self.consecutive_threshold}]"
             cv2.putText(annotated, label, (px1, max(20, py1 - 8)), cv2.FONT_HERSHEY_SIMPLEX, 0.55, box_color, 2)
 
+            cig_ov = None
             if matched_cig is not None:
                 cx1, cy1, cx2, cy2, c_conf, y_rel = map(float, matched_cig)
+                cig_lbl = f"CIG {c_conf:.2f} Y={y_rel:.2f}"
                 cv2.rectangle(annotated, (int(cx1), int(cy1)), (int(cx2), int(cy2)), (0, 255, 0), 2)
                 cv2.putText(
                     annotated,
-                    f"CIG {c_conf:.2f} Y={y_rel:.2f}",
+                    cig_lbl,
                     (int(cx1), max(15, int(cy1) - 6)),
                     cv2.FONT_HERSHEY_SIMPLEX,
                     0.5,
                     (0, 255, 0),
                     2,
                 )
+                cig_ov = {"box": (int(cx1), int(cy1), int(cx2), int(cy2)), "label": cig_lbl}
+
+            overlays.append({
+                "src_wh": (fw_src, fh_src),
+                "p_box": (px1, py1, px2, py2),
+                "color": box_color,
+                "label": label,
+                "cig": cig_ov,
+            })
 
             if st.state == "TRIGGERED":
                 st.state = "COOLDOWN"
+
+        self.last_overlays = overlays
 
         # Save full evidence + cropped offender portrait + Telegram-ready JSON metadata
         self.last_violation_packets = []
