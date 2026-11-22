@@ -4,6 +4,16 @@ setlocal EnableDelayedExpansion
 title GOKBORU AI - Otomatik Kurulum ve Canli Izleme Paneli
 cd /d "%~dp0"
 
+:: Windows / Kurumsal Proxy engellerini (407 Proxy Authentication) asmak icin ortam degiskenleri
+set "HTTP_PROXY="
+set "HTTPS_PROXY="
+set "ALL_PROXY="
+set "http_proxy="
+set "https_proxy="
+set "all_proxy="
+set "NO_PROXY=*"
+set "no_proxy=*"
+
 set "PYTHON_CMD="
 where python >nul 2>&1
 if %errorlevel%==0 (

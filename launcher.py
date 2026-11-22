@@ -63,6 +63,14 @@ def configure_console() -> None:
             pass
 
 
+def clean_proxy_environment() -> None:
+    """Windows ve kurumsal proxy (407 Proxy Authentication Required) engellerini temizler."""
+    os.environ["NO_PROXY"] = "*"
+    os.environ["no_proxy"] = "*"
+    for var in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy"):
+        os.environ.pop(var, None)
+
+
 def print_banner() -> None:
     print("=" * 72)
     print("  GOKBORU AI - OTOMATIK KURULUM VE UYGULAMA BASLATICISI")
@@ -175,8 +183,9 @@ def find_missing_modules(python_exe: str) -> List[Tuple[str, str]]:
 
 
 def run_pip(python_exe: str, pip_args: List[str]) -> bool:
+    clean_proxy_environment()
     cmd = [python_exe, "-m", "pip", *pip_args]
-    res = subprocess.run(cmd)
+    res = subprocess.run(cmd, env=os.environ.copy())
     return res.returncode == 0
 
 
@@ -222,6 +231,7 @@ def ensure_dependencies(
         [python_exe, "-m", "pip", "install", "--upgrade", "pip"],
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
+        env=os.environ.copy(),
     )
 
     missing_mod_set = {mod for mod, _ in missing}
@@ -351,6 +361,7 @@ def open_browser_when_ready(port: int, stop_event: threading.Event, timeout_sec:
 
 def main() -> int:
     configure_console()
+    clean_proxy_environment()
 
     parser = argparse.ArgumentParser(
         description="GOKBORU AI Otomatik Paket Kurucu ve Uygulama Baslaticisi"
