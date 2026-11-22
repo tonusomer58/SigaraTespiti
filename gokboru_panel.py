@@ -910,10 +910,15 @@ def create_app(system: GokboruLiveSystem, port: int = 8000) -> FastAPI:
     app = FastAPI(title="GÖKBÖRÜ Web & Mobil Yönetim Paneli", lifespan=lifespan)
     app.mount("/media/alerts", StaticFiles(directory=ALERTS_IMG_DIR), name="alerts_media")
     app.mount("/media/clips", StaticFiles(directory=CLIPS_DIR), name="clips_media")
+    web_dist_assets = os.path.join(WEB_DIR, "dist", "assets")
+    if os.path.isdir(web_dist_assets):
+        app.mount("/assets", StaticFiles(directory=web_dist_assets), name="web_dist_assets")
 
     @app.get("/", response_class=HTMLResponse)
     async def index_page():
-        with open(os.path.join(WEB_DIR, "index.html"), "r", encoding="utf-8") as f:
+        dist_index = os.path.join(WEB_DIR, "dist", "index.html")
+        target = dist_index if os.path.exists(dist_index) else os.path.join(WEB_DIR, "index.html")
+        with open(target, "r", encoding="utf-8") as f:
             return f.read()
 
     @app.get("/mobile", response_class=HTMLResponse)

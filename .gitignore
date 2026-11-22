@@ -4,6 +4,8 @@ __pycache__/
 *$py.class
 .pytest_cache/
 *.egg-info/
+.venv/
+venv/
 
 # Büyük Veri Setleri ve Temel Ağırlıklar (~3.3 GB)
 # (datasets/scripts/ altındaki eğitim ve hazırlık kodları repoda tutulur)
@@ -25,3 +27,6 @@ recordings/
 
 # Ortam Değişkenleri
 .env
+
+# Frontend (React / Vite) bağımlılıkları
+frontend/node_modules/

@@ -77,9 +77,25 @@ Eğitimden tamamen bağımsız `12` gerçek video üzerinde yapılan testlerde *
 
 ## Kurulum ve Çalıştırma
 
-### 1. Ortam Kurulumu
+### 1. Tek Tıkla Otomatik Kurulum ve Başlatma (Önerilen)
+Eksik tüm Python paketlerini (NVIDIA GPU algılanırsa CUDA destekli PyTorch dahil) `.venv` sanal ortamına otomatik kurup paneli başlatmak için:
+
+- **Windows (Çift Tık):** `GOKBORU_Panel_Baslat.bat` dosyasını çalıştırın.
+- **Komut Satırı:**
 ```powershell
-pip install ultralytics opencv-python torch numpy tqdm onnx onnxslim onnxruntime-gpu fastapi uvicorn websockets
+# Otomatik kurulum + Web & Mobil Paneli başlatma
+python launcher.py
+
+# Yalnızca ortamı ve eksik paketleri kur/doğrula (sunucuyu başlatmadan)
+python launcher.py --check-only
+
+# CLI tespit motorunu otomatik kurulumla başlatma
+python launcher.py --mode detector --source 0
+```
+
+#### Manuel Ortam Kurulumu
+```powershell
+pip install -r requirements.txt
 ```
 
 > **Not:** Büyük boyutlu ham/işlenmiş veri setleri (`datasets/raw/`, `datasets/processed*/`), eğitilmiş ağırlık dosyaları (`runs/`) ve test videoları (`test_videos/`) `.gitignore` kapsamında depoda yer almamaktadır. Model ağırlıklarınız mevcutsa (`runs/detect/stage5_video_ir/weights/best.pt`) doğrudan tespit motorunu çalıştırabilir veya `datasets/scripts/` altındaki adımlarla hattı sıfırdan üretebilirsiniz.

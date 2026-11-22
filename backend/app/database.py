@@ -93,6 +93,20 @@ def init_db():
             db.commit()
             logger.info("Varsayılan kamera kayıtları eklendi.")
 
+        # Bilgisayarın dahili web kamerasını (0) her zaman kamera listesinde bulundur
+        if db.query(Camera).filter(Camera.stream_key == "webcam").first() is None:
+            webcam = Camera(
+                name="Bilgisayar Web Kamerası (Dahili)",
+                location="Yerel Cihaz (Webcam 0)",
+                rtsp_url="0",
+                stream_key="webcam",
+                is_active=True,
+                description="Bilgisayarın dahili veya USB web kamerası (OpenCV / Tarayıcı)"
+            )
+            db.add(webcam)
+            db.commit()
+            logger.info("Bilgisayar web kamerası (webcam) kamera listesine eklendi.")
+
         # Eski events_log.json dosyasından veritabanına otomatik geçiş (Migration)
         migrate_json_to_db(db)
 

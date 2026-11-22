@@ -1,5 +1,6 @@
 import asyncio
 import logging
+import os
 from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -100,6 +101,11 @@ def create_app() -> FastAPI:
     # Medya statik dizinleri
     app.mount("/media/alerts", StaticFiles(directory=settings.ALERTS_IMG_DIR), name="alerts_media")
     app.mount("/media/clips", StaticFiles(directory=settings.CLIPS_DIR), name="clips_media")
+
+    # React + Tailwind üretim statik dosyaları (İP 5 — Emirhan Koç)
+    web_dist_assets = os.path.join(settings.WEB_DIR, "dist", "assets")
+    if os.path.isdir(web_dist_assets):
+        app.mount("/assets", StaticFiles(directory=web_dist_assets), name="web_dist_assets")
 
     # Modüler v1 Router'ları
     app.include_router(cameras.router, prefix=settings.API_V1_PREFIX)

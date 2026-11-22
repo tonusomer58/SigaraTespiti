@@ -1,28 +1,54 @@
 @echo off
-title GOKBORU AI - Web & Mobil Canli Izleme Paneli
+chcp 65001 >nul
+setlocal EnableDelayedExpansion
+title GOKBORU AI - Otomatik Kurulum ve Canli Izleme Paneli
 cd /d "%~dp0"
-set PYTHONUNBUFFERED=1
-set OPENCV_FFMPEG_CAPTURE_OPTIONS=rtsp_transport;tcp|fflags;nobuffer|flags;low_delay|timeout;4000000
 
-netstat -ano | findstr ":8000 " | findstr "LISTENING" >nul
+set "PYTHON_CMD="
+where python >nul 2>&1
 if %errorlevel%==0 (
-    echo [BILGI] GOKBORU Paneli zaten 8000 portunda calisiyor.
-    choice /c YA /n /t 4 /d Y /m " [Y] Eski sunucuyu kapatip optimize surumu baslat (4sn varsayilan) | [A] Yalnizca tarayiciyi ac: "
-    if errorlevel 2 (
-        start "" "http://localhost:8000"
-        exit /b 0
-    )
-    for /f "tokens=5" %%p in ('netstat -ano ^| findstr ":8000 " ^| findstr "LISTENING"') do (
-        echo [TEMIZLIK] Eski PID %%p kapatiliyor...
-        taskkill /F /PID %%p >nul 2>&1
-    )
-    timeout /t 1 >nul
+    python --version >nul 2>&1
+    if !errorlevel!==0 set "PYTHON_CMD=python"
 )
 
-echo ========================================================================
-echo   GOKBORU AI OPTIMIZE PANEL BASLATILIYOR (http://localhost:8000)
-echo   Kapatmak icin bu pencereyi kapatin veya Ctrl+C basin.
-echo ========================================================================
-start "" cmd /c "timeout /t 4 >nul && start http://localhost:8000"
-python -u gokboru_panel.py --port 8000
-pause
+if not defined PYTHON_CMD (
+    where py >nul 2>&1
+    if !errorlevel!==0 (
+        py -3 --version >nul 2>&1
+        if !errorlevel!==0 set "PYTHON_CMD=py -3"
+    )
+)
+
+if not defined PYTHON_CMD (
+    echo ========================================================================
+    echo   [HATA] Bu bilgisayarda Python 3 bulunamadi!
+    echo ========================================================================
+    echo.
+    where winget >nul 2>&1
+    if !errorlevel!==0 (
+        choice /c EH /n /m "  Python 3.12 winget ile otomatik kurulsun mu? [E] Evet / [H] Hayir: "
+        if !errorlevel!==1 (
+            echo [BILGI] Python 3.12 kuruluyor...
+            winget install -e --id Python.Python.3.12 --accept-package-agreements --accept-source-agreements
+            echo.
+            echo [BILGI] Kurulum tamamlandi. Lutfen bu pencereyi kapatip dosyayi yeniden calistirin.
+            pause
+            exit /b 0
+        )
+    )
+    echo   Lutfen https://www.python.org/downloads/ adresinden Python 3.10+ kurun
+    echo   ve kurulum sirasinda "Add Python to PATH" secenegini isaretleyin.
+    echo.
+    pause
+    exit /b 1
+)
+
+%PYTHON_CMD% launcher.py %*
+set "EXIT_CODE=%errorlevel%"
+
+if not "%EXIT_CODE%"=="0" (
+    echo.
+    echo [BILGI] Uygulama hata kodu %EXIT_CODE% ile sonlandi.
+    pause
+)
+exit /b %EXIT_CODE%

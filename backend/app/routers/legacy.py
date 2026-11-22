@@ -4,9 +4,11 @@ import json
 import os
 import re
 import socket
+import threading
 import time
 from datetime import datetime
 from typing import Any, Dict, List, Optional
+import cv2
 from fastapi import APIRouter, Depends, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import HTMLResponse, StreamingResponse
 from pydantic import BaseModel
@@ -21,6 +23,105 @@ router = APIRouter(tags=["GÖKBÖRÜ Web & Mobil Yönetim Konsolu (Legacy Uyum)"
 
 # Canlı sistem referansı (app/main.py tarafından atanacak)
 active_system = None
+
+
+class _LocalWebcamBroadcaster:
+    """Bilgisayar web kamerasını (index 0) çoklu tarayıcı sekmesine paylaşan hafif MJPEG yayıncısı."""
+
+    def __init__(self, index: int = 0):
+        self.index = index
+        self.lock = threading.Lock()
+        self.cond = threading.Condition(self.lock)
+        self.latest_jpeg: Optional[bytes] = None
+        self.latest_seq: int = 0
+        self.clients: int = 0
+        self.running: bool = False
+        self.thread: Optional[threading.Thread] = None
+
+    def _capture_loop(self):
+        cap = cv2.VideoCapture(self.index, cv2.CAP_DSHOW) if os.name == "nt" else cv2.VideoCapture(self.index)
+        if not cap.isOpened():
+            cap.release()
+            cap = cv2.VideoCapture(self.index)
+        if not cap.isOpened():
+            with self.lock:
+                self.running = False
+                self.cond.notify_all()
+            return
+
+        cap.set(cv2.CAP_PROP_FRAME_WIDTH, 640)
+        cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 360)
+        try:
+            while True:
+                with self.lock:
+                    if self.clients <= 0:
+                        break
+                ok, frame = cap.read()
+                if not ok or frame is None:
+                    time.sleep(0.08)
+                    continue
+
+                ts = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+                cv2.rectangle(frame, (0, 0), (frame.shape[1], 28), (11, 17, 32), -1)
+                cv2.circle(frame, (14, 14), 5, (0, 229, 255), -1)
+                cv2.putText(
+                    frame,
+                    f"WEBCAM 0  |  CANLI  |  {ts}",
+                    (28, 19),
+                    cv2.FONT_HERSHEY_SIMPLEX,
+                    0.5,
+                    (226, 232, 240),
+                    1,
+                    cv2.LINE_AA,
+                )
+
+                ok_enc, buf = cv2.imencode(".jpg", frame, [int(cv2.IMWRITE_JPEG_QUALITY), 80])
+                if ok_enc:
+                    with self.lock:
+                        self.latest_jpeg = buf.tobytes()
+                        self.latest_seq += 1
+                        self.cond.notify_all()
+                time.sleep(0.03)
+        finally:
+            cap.release()
+            with self.lock:
+                self.running = False
+                self.cond.notify_all()
+
+    def stream(self):
+        with self.lock:
+            self.clients += 1
+            if not self.running:
+                self.running = True
+                self.thread = threading.Thread(target=self._capture_loop, daemon=True)
+                self.thread.start()
+
+        last_seq = -1
+        try:
+            while True:
+                with self.lock:
+                    if self.latest_seq == last_seq and self.running:
+                        self.cond.wait(timeout=1.0)
+                    jpg = self.latest_jpeg
+                    seq = self.latest_seq
+                    still_running = self.running
+                if jpg is not None and seq != last_seq:
+                    last_seq = seq
+                    yield (
+                        b"--frame\r\n"
+                        b"Content-Type: image/jpeg\r\n"
+                        + f"Content-Length: {len(jpg)}\r\n\r\n".encode("ascii")
+                        + jpg
+                        + b"\r\n"
+                    )
+                elif not still_running:
+                    break
+        finally:
+            with self.lock:
+                self.clients = max(0, self.clients - 1)
+
+
+_webcam_broadcaster = _LocalWebcamBroadcaster(index=0)
 
 
 def get_lan_ips() -> List[str]:
@@ -63,7 +164,8 @@ class FlagReq(BaseModel):
 
 @router.get("/", response_class=HTMLResponse, include_in_schema=False)
 async def index_page():
-    index_file = os.path.join(settings.WEB_DIR, "index.html")
+    dist_index = os.path.join(settings.WEB_DIR, "dist", "index.html")
+    index_file = dist_index if os.path.exists(dist_index) else os.path.join(settings.WEB_DIR, "index.html")
     if os.path.exists(index_file):
         with open(index_file, "r", encoding="utf-8") as f:
             return f.read()
@@ -108,6 +210,22 @@ def mjpeg_stream():
 
     return StreamingResponse(
         frame_generator(),
+        media_type="multipart/x-mixed-replace; boundary=frame",
+        headers={
+            "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0",
+            "Pragma": "no-cache",
+            "X-Accel-Buffering": "no",
+        },
+    )
+
+
+@router.get("/stream/webcam", include_in_schema=False)
+def webcam_mjpeg_stream():
+    """Bilgisayarın dahili web kamerasını (index 0) canlı MJPEG olarak yayınlar."""
+    if active_system is not None and str(getattr(active_system, "source", "")).strip() == "0":
+        return mjpeg_stream()
+    return StreamingResponse(
+        _webcam_broadcaster.stream(),
         media_type="multipart/x-mixed-replace; boundary=frame",
         headers={
             "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0",
