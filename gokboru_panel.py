@@ -481,7 +481,11 @@ class GokboruLiveSystem:
                 return None, ""
             cap = cv2.VideoCapture(cand)
             try:
-                if isinstance(cand, int) or (isinstance(cand, str) and cand.lower().startswith(("http", "rtsp"))):
+                if isinstance(cand, int):
+                    cap.set(cv2.CAP_PROP_FRAME_WIDTH, 1280)
+                    cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 720)
+                    cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
+                elif isinstance(cand, str) and cand.lower().startswith(("http", "rtsp")):
                     cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
             except Exception:
                 pass
