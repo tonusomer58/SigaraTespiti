@@ -33,6 +33,7 @@ test_videos/*
 
 alerts/
 recordings/
+videos/
 
 # Office geçici kilit dosyaları
 ~$*.docx

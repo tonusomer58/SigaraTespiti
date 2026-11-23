@@ -39,6 +39,9 @@ class GokboruEngine:
         consecutive_threshold: int = 10,
         cooldown_seconds: float = 60.0,
         alerts_dir: str = "alerts",
+        enable_roi_zoom: bool = True,
+        roi_conf_min: float = 0.40,
+        roi_max_persons: int = 4,
     ):
         if not os.path.exists(weights_path):
             for fallback in (
@@ -63,6 +66,9 @@ class GokboruEngine:
         self.consecutive_threshold = consecutive_threshold
         self.cooldown_seconds = cooldown_seconds
         self.alerts_dir = alerts_dir
+        self.enable_roi_zoom = enable_roi_zoom
+        self.roi_conf_min = roi_conf_min
+        self.roi_max_persons = roi_max_persons
         os.makedirs(self.alerts_dir, exist_ok=True)
         self.tracks: Dict[int, TrackState] = {}
         self.last_violation_packets: List[Dict] = []
@@ -197,10 +203,61 @@ class GokboruEngine:
                     cigs.append((box[0], box[1], box[2], box[3], cf))
 
         cig_owners = self.assign_cigs_to_persons(persons, cigs)
+        fh_src, fw_src = frame.shape[:2]
+
+        # Distant / full-body Person-ROI zoom fallback:
+        # When a person occupies a small portion of a wide/compressed frame, a cigarette can shrink to
+        # <12 px and drop below full-frame resolution. Running a single batched pass on upper-body crops
+        # recovers small distant cigarettes while keeping Göreceli-Y + 10-frame FSM intact.
+        if self.enable_roi_zoom and persons:
+            roi_candidates = []
+            for p_idx, (tid, p_box, _) in enumerate(persons):
+                if p_idx in cig_owners:
+                    continue
+                track_key = tid if tid is not None else -1
+                st_existing = self.tracks.get(track_key)
+                if st_existing is not None and st_existing.state == "COOLDOWN" and now < st_existing.cooldown_until:
+                    continue
+                px1, py1, px2, py2 = p_box
+                pw, ph = px2 - px1, py2 - py1
+                if pw >= 48.0 and ph >= 110.0 and (pw < fw_src * 0.48 or ph < fh_src * 0.72):
+                    roi_candidates.append((pw * ph, px1, py1, px2, py2, pw, ph))
+
+            if roi_candidates:
+                roi_candidates.sort(key=lambda item: item[0], reverse=True)
+                crops = []
+                offsets = []
+                for _, px1, py1, px2, py2, pw, ph in roi_candidates[: self.roi_max_persons]:
+                    cx1 = max(0, int(px1 - 0.15 * pw))
+                    cy1 = max(0, int(py1 - 0.08 * ph))
+                    cx2 = min(fw_src, int(px2 + 0.15 * pw))
+                    cy2 = min(fh_src, int(py1 + self.y_rel_max * ph))
+                    crop = frame[cy1:cy2, cx1:cx2]
+                    if crop.size > 0:
+                        crops.append(crop)
+                        offsets.append((cx1, cy1))
+
+                if crops:
+                    roi_res_list = self.model.predict(
+                        crops,
+                        imgsz=640,
+                        conf=max(self.cig_conf, self.roi_conf_min),
+                        classes=[1],
+                        device=self.device,
+                        verbose=False,
+                    )
+                    added_roi_cigs = False
+                    for r_crop, (ox, oy) in zip(roi_res_list, offsets):
+                        if r_crop.boxes is not None and len(r_crop.boxes) > 0:
+                            for bx, cf in zip(r_crop.boxes.xyxy.cpu().tolist(), r_crop.boxes.conf.cpu().tolist()):
+                                cigs.append((bx[0] + ox, bx[1] + oy, bx[2] + ox, bx[3] + oy, float(cf)))
+                                added_roi_cigs = True
+                    if added_roi_cigs:
+                        cig_owners = self.assign_cigs_to_persons(persons, cigs)
+
         triggered_events = []
         pending_packets = []
         overlays: List[Dict] = []
-        fh_src, fw_src = frame.shape[:2]
         annotated = frame.copy()
 
         for p_idx, (tid, p_box, p_conf) in enumerate(persons):
@@ -324,6 +381,7 @@ def main():
     parser.add_argument("--stride", type=int, default=1, help="Kare atlama adımı (ör: 60fps video için 2)")
     parser.add_argument("--save-video", type=str, default="", help="Çıktı video yolu (opsiyonel)")
     parser.add_argument("--alerts-dir", type=str, default="alerts", help="İhlal kanıt görselleri klasörü")
+    parser.add_argument("--no-roi-zoom", action="store_true", help="Uzak kişi ROI yakınlaştırma yedeğini kapat")
     parser.add_argument("--headless", action="store_true", help="Pencere açmadan çalıştır")
     args = parser.parse_args()
 
@@ -333,6 +391,7 @@ def main():
         cig_conf=args.cig_conf,
         consecutive_threshold=args.consec,
         alerts_dir=args.alerts_dir,
+        enable_roi_zoom=not args.no_roi_zoom,
     )
     src = int(args.source) if args.source.isdigit() else args.source
     cap = cv2.VideoCapture(src)
