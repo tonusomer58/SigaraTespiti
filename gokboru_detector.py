@@ -42,6 +42,9 @@ class GokboruEngine:
     ):
         if not os.path.exists(weights_path):
             for fallback in (
+                "runs/detect/stage5_video_ir/weights/best.engine",
+                "runs/detect/stage5_video_ir/weights/best.onnx",
+                "runs/detect/stage5_video_ir/weights/best.pt",
                 "runs/detect/stage3_final/weights/best.pt",
                 "runs/detect/stage1_teacher/weights/best.pt",
             ):
@@ -52,7 +55,39 @@ class GokboruEngine:
                 raise FileNotFoundError(f"Model ağırlığı bulunamadı: {weights_path}")
 
         self.device = 0 if torch.cuda.is_available() else "cpu"
-        self.model = YOLO(weights_path)
+
+        # GPU mevcutsa ve best.pt yanında derlenmiş TensorRT FP16 (.engine) varsa otomatik öncelik ver
+        original_weights = weights_path
+        if self.device != "cpu" and str(weights_path).lower().endswith(".pt"):
+            sibling_engine = os.path.splitext(weights_path)[0] + ".engine"
+            if os.path.exists(sibling_engine):
+                try:
+                    import tensorrt  # noqa: F401
+                    weights_path = sibling_engine
+                except ImportError:
+                    pass
+
+        self.weights_path = weights_path
+        self.is_tensorrt = str(weights_path).lower().endswith(".engine")
+        self.is_onnx = str(weights_path).lower().endswith(".onnx")
+
+        if self.is_tensorrt:
+            try:
+                self.model = YOLO(weights_path, task="detect")
+                self.backend_label = "TensorRT FP16 (CUDA)"
+                print(f"[BILGI] TensorRT FP16 Donanım Hızlandırma Motoru Yüklendi: {weights_path}")
+            except Exception as exc:
+                print(f"[UYARI] TensorRT motoru yüklenemedi ({exc}), PyTorch modeline dönülüyor: {original_weights}")
+                self.weights_path = original_weights
+                self.is_tensorrt = False
+                self.model = YOLO(original_weights)
+                self.backend_label = "PyTorch CUDA" if self.device != "cpu" else "PyTorch CPU"
+        elif self.is_onnx:
+            self.model = YOLO(weights_path, task="detect")
+            self.backend_label = "ONNX Runtime"
+        else:
+            self.model = YOLO(weights_path)
+            self.backend_label = "PyTorch CUDA" if self.device != "cpu" else "PyTorch CPU"
         self.imgsz = imgsz
         self.person_conf = person_conf
         self.cig_conf = cig_conf

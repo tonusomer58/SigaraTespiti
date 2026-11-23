@@ -54,7 +54,7 @@ async def get_mediamtx_status():
     """MediaMTX v3 yönetim API'sinden (/v3/paths/list) aktif yayın ve istemci durumunu çeker."""
     api_url = f"http://{settings.MEDIAMTX_HOST}:{settings.MEDIAMTX_API_PORT}/v3/paths/list"
     try:
-        async with httpx.AsyncClient(timeout=3.0) as client:
+        async with httpx.AsyncClient(timeout=3.0, trust_env=False) as client:
             resp = await client.get(api_url)
             if resp.status_code == 200:
                 return {"online": True, "data": resp.json()}

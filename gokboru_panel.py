@@ -175,11 +175,81 @@ class GokboruLiveSystem:
         self.manual_rec_filename: Optional[str] = None
         self.manual_rec_started_at: Optional[float] = None
 
-        self.events: List[Dict[str, Any]] = self._load_json(EVENTS_JSON)
+        self.events: List[Dict[str, Any]] = self._load_events()
         self.clips: List[Dict[str, Any]] = self._load_json(CLIPS_JSON)
 
         self.ws_loop: Optional[asyncio.AbstractEventLoop] = None
         self.ws_clients: Set[WebSocket] = set()
+
+        # MediaMTX + FFmpeg canlı RTSP -> WebRTC/HLS yayın köprüsü
+        self.mediamtx_manager = None
+        self.rtsp_bridge = None
+
+    def flag_violation_status(self, alert_id: str, new_status: str) -> Optional[Dict[str, Any]]:
+        """Web paneli veya Telegram buton tıklamasından gelen ihlal durumunu DB + bellek + WS üzerinde günceller."""
+        found_ev = None
+        for ev in self.events:
+            if ev["id"] == alert_id:
+                ev["status"] = new_status
+                found_ev = ev
+                break
+        if found_ev is not None:
+            self._save_json(EVENTS_JSON, self.events[:200])
+
+        db_updated = False
+        try:
+            from backend.app.database import SessionLocal
+            from backend.app.models import Violation
+            with SessionLocal() as db:
+                db_v = db.query(Violation).filter(Violation.id == alert_id).first()
+                if db_v:
+                    db_v.status = new_status
+                    db.commit()
+                    db_updated = True
+                    if found_ev is None:
+                        found_ev = {
+                            "id": db_v.id,
+                            "status": db_v.status,
+                            "track_id": db_v.track_id,
+                        }
+        except Exception:
+            pass
+
+        if found_ev is not None or db_updated:
+            self.broadcast_ws({"type": "violation_updated", "event": found_ev or {"id": alert_id, "status": new_status}})
+            return found_ev or {"id": alert_id, "status": new_status}
+        return None
+
+    def _load_events(self) -> List[Dict[str, Any]]:
+        """PostgreSQL / SQLAlchemy `ihlaller` tablosundan ihlal kayıtlarını çeker; fallback olarak events_log.json kullanır."""
+        try:
+            from backend.app.database import SessionLocal, init_db
+            from backend.app.models import Violation
+            init_db()
+            with SessionLocal() as db:
+                violations = db.query(Violation).order_by(Violation.timestamp.desc()).limit(200).all()
+                if violations:
+                    return [
+                        {
+                            "id": v.id,
+                            "timestamp": v.timestamp.strftime("%Y-%m-%d %H:%M:%S") if isinstance(v.timestamp, datetime) else str(v.timestamp),
+                            "track_id": v.track_id,
+                            "conf": v.conf,
+                            "y_rel": v.y_rel,
+                            "crowd_person_count": v.crowd_person_count,
+                            "source": v.source,
+                            "snapshot_url": v.snapshot_url,
+                            "person_crop_url": v.person_crop_url,
+                            "telegram_json_url": v.telegram_json_url,
+                            "telegram_caption": v.telegram_caption,
+                            "clip_url": v.clip_url,
+                            "status": v.status,
+                        }
+                        for v in violations
+                    ]
+        except Exception:
+            pass
+        return self._load_json(EVENTS_JSON)
 
     @staticmethod
     def _load_json(path: str) -> List[Dict[str, Any]]:
@@ -567,6 +637,10 @@ class GokboruLiveSystem:
         is_rec = self.manual_rec_writer is not None
         hud = draw_live_hud(annotated, fps_display, self.source, is_rec, len(self.events))
 
+        # Canlı AI görüntüsünü arka planda MediaMTX RTSP -> WebRTC (<500ms) / LL-HLS akışına aktar
+        if self.rtsp_bridge is not None:
+            self.rtsp_bridge.push_frame(hud)
+
         # Push lightweight JPEG frame to live MJPEG consumers
         ok_jpg, buf = cv2.imencode(".jpg", hud, [cv2.IMWRITE_JPEG_QUALITY, 74])
         if ok_jpg:
@@ -873,9 +947,70 @@ class FlagReq(BaseModel):
 
 
 def create_app(system: GokboruLiveSystem, port: int = 8000) -> FastAPI:
+    # 1. PostgreSQL / SQLAlchemy veritabanı tablolarını ve seed verilerini hazırla
+    try:
+        from backend.app.database import init_db
+        init_db()
+    except Exception as e:
+        print(f"[BILGI] Veritabanı başlatma durumu: {e}")
+
+    # 2. Bildirim kuyruğu ve Telegram etkileşimli dinleyici referansları
+    try:
+        from backend.queue.memory_queue import memory_queue
+    except Exception:
+        memory_queue = None
+
+    try:
+        from backend.notifications.telegram_service import telegram_service
+    except Exception:
+        telegram_service = None
+
+    try:
+        from streaming.stream_publisher import MediaMTXServerManager, LiveFrameRTSPBridge
+    except Exception:
+        MediaMTXServerManager = None
+        LiveFrameRTSPBridge = None
+
+    tags_metadata = [
+        {"name": "Kameralar (CCTV & RTSP Yönetimi)", "description": "Güvenlik kameralarının yönetimi ve MediaMTX WebRTC/HLS akış anahtarları (İP 3.1 & 3.2)."},
+        {"name": "İhlaller (Sigara & Tütün Tespiti)", "description": "YOLO11 ile doğrulanmış tütün ihlallerinin PostgreSQL üzerinde filtrelenmesi ve durum güncellemesi (İP 3.1 & 3.5)."},
+        {"name": "Bildirimler (Telegram & FCM & WebSocket)", "description": "Telegram Bot API, Firebase Cloud Messaging (FCM) ve Celery bildirim günlükleri (İP 4.1 - 4.5)."},
+        {"name": "Canlı Akış & MediaMTX (WebRTC / HLS / RTSP)", "description": "RTSP yayınlarının <500 ms ultra düşük gecikmeli WebRTC ve HLS formatlarına çevrilmesi (İP 3.3)."},
+        {"name": "Kimlik Doğrulama & Yetkilendirme (Auth)", "description": "Operatör girişi ve JWT token yönetimi."},
+        {"name": "Kullanıcılar & Mobil Cihazlar", "description": "Sistem operatörleri ve mobil FCM token yönetimi."},
+        {"name": "GÖKBÖRÜ Web & Mobil Yönetim Konsolu (Legacy Uyum)", "description": "Mevcut Web ve Mobil paneller ile tam uyumlu canlı telemetri ve yönetim uç noktaları."}
+    ]
+
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
         system.ws_loop = asyncio.get_running_loop()
+
+        # Bildirim kuyruğunu başlat
+        if memory_queue is not None:
+            await memory_queue.start()
+
+        # MediaMTX canlı akış sunucusunu (RTSP -> WebRTC / HLS) ve FFmpeg köprüsünü başlat
+        if MediaMTXServerManager is not None:
+            try:
+                system.mediamtx_manager = MediaMTXServerManager()
+                if system.mediamtx_manager.start():
+                    if LiveFrameRTSPBridge is not None:
+                        system.rtsp_bridge = LiveFrameRTSPBridge(rtsp_url="rtsp://127.0.0.1:8554/cam1", target_fps=15)
+                        system.rtsp_bridge.start()
+            except Exception as exc:
+                print(f"[UYARI] MediaMTX başlatılamadı: {exc}")
+
+        # Telegram buton tıklamaları (Doğrula / Yanlış Alarm) ve /durum komutu dinleyicisi
+        if telegram_service is not None and telegram_service.enabled:
+            await telegram_service.start_polling(
+                on_flag_callback=lambda aid, st: system.flag_violation_status(aid, st) is not None,
+                status_provider=lambda: {
+                    "ai_backend": getattr(system.engine, "backend_label", "YOLO11"),
+                    "fps": round(system.fps, 1),
+                    "total_alarms": len(system.events),
+                    "mediamtx_online": bool(system.mediamtx_manager and system.mediamtx_manager.is_running()),
+                },
+            )
 
         async def telemetry_broadcaster():
             while True:
@@ -905,14 +1040,50 @@ def create_app(system: GokboruLiveSystem, port: int = 8000) -> FastAPI:
             yield
         finally:
             bg_task.cancel()
+            if telegram_service is not None:
+                await telegram_service.stop_polling()
+            if memory_queue is not None:
+                await memory_queue.stop()
+            if system.rtsp_bridge is not None:
+                system.rtsp_bridge.stop()
+            if system.mediamtx_manager is not None:
+                system.mediamtx_manager.stop()
             system.stop_stream()
 
-    app = FastAPI(title="GÖKBÖRÜ Web & Mobil Yönetim Paneli", lifespan=lifespan)
+    app = FastAPI(
+        title="GÖKBÖRÜ AI — Tütün Tespiti & Erken Uyarı Sistemi API",
+        version="2.4.0",
+        description=(
+            "**GÖKBÖRÜ** — Gerçek Zamanlı Tütün Kullanımı Tespiti ve Erken Uyarı Sistemi Merkezi RESTful Backend Mimarisi.\n\n"
+            "* **Geliştirici:** Melih Başaran (İP 3 & İP 4 Sorumlusu)\n"
+            "* **Kalıcı Veritabanı:** PostgreSQL 16 + SQLAlchemy ORM (`kameralar`, `ihlaller`, `bildirim_loglari`, `kullanicilar`)\n"
+            "* **Düşük Gecikmeli Canlı Medya:** MediaMTX / go2rtc (RTSP -> WebRTC WHEP <500 ms & Low-Latency HLS)\n"
+            "* **Model Çıkarım Hızlandırma:** TensorRT FP16 (best.onnx @ 800x800)\n"
+            "* **Çok Kanallı Bildirim & Kuyruk:** Telegram Bot API (Fotoğraf + Konum + Aksiyon Butonları) + Firebase FCM + Redis / Celery Retry"
+        ),
+        openapi_tags=tags_metadata,
+        lifespan=lifespan
+    )
     app.mount("/media/alerts", StaticFiles(directory=ALERTS_IMG_DIR), name="alerts_media")
     app.mount("/media/clips", StaticFiles(directory=CLIPS_DIR), name="clips_media")
+    streaming_dir = os.path.join(BASE_DIR, "streaming")
+    if os.path.isdir(streaming_dir):
+        app.mount("/streaming", StaticFiles(directory=streaming_dir), name="streaming_static")
     web_dist_assets = os.path.join(WEB_DIR, "dist", "assets")
     if os.path.isdir(web_dist_assets):
         app.mount("/assets", StaticFiles(directory=web_dist_assets), name="web_dist_assets")
+
+    # Modüler v1 Router'larını FastAPI uygulamasına dahil et
+    try:
+        from backend.app.routers import cameras, violations, notifications, users, auth, stream as stream_router
+        app.include_router(cameras.router, prefix="/api/v1")
+        app.include_router(violations.router, prefix="/api/v1")
+        app.include_router(notifications.router, prefix="/api/v1")
+        app.include_router(stream_router.router, prefix="/api/v1")
+        app.include_router(users.router, prefix="/api/v1")
+        app.include_router(auth.router, prefix="/api/v1")
+    except Exception as e:
+        print(f"[BILGI] Modüler v1 router dahil etme: {e}")
 
     @app.get("/", response_class=HTMLResponse)
     async def index_page():
@@ -994,6 +1165,14 @@ def create_app(system: GokboruLiveSystem, port: int = 8000) -> FastAPI:
             "lan_urls": [f"http://{ip}:{port}" for ip in ips],
             "mobile_urls": [f"http://{ip}:{port}/mobile" for ip in ips],
             "preset_videos": presets,
+            "mediamtx_webrtc": "http://localhost:8889/cam1/whep",
+            "mediamtx_hls": "http://localhost:8888/cam1/index.m3u8",
+            "mediamtx_online": bool(system.mediamtx_manager and system.mediamtx_manager.is_running()),
+            "ai_backend": getattr(system.engine, "backend_label", "YOLO11"),
+            "is_tensorrt": bool(getattr(system.engine, "is_tensorrt", False)),
+            "telegram_enabled": bool(telegram_service and telegram_service.enabled),
+            "swagger_docs": f"http://localhost:{port}/docs",
+            "database": "PostgreSQL / SQLAlchemy ORM (Aktif)",
         }
 
     @app.post("/api/source")
@@ -1024,16 +1203,41 @@ def create_app(system: GokboruLiveSystem, port: int = 8000) -> FastAPI:
 
     @app.get("/api/violations")
     def api_violations():
+        try:
+            from backend.app.database import SessionLocal
+            from backend.app.models import Violation
+            with SessionLocal() as db:
+                v_list = db.query(Violation).order_by(Violation.timestamp.desc()).limit(200).all()
+                if v_list:
+                    return {
+                        "events": [
+                            {
+                                "id": v.id,
+                                "timestamp": v.timestamp.strftime("%Y-%m-%d %H:%M:%S") if isinstance(v.timestamp, datetime) else str(v.timestamp),
+                                "track_id": v.track_id,
+                                "conf": v.conf,
+                                "y_rel": v.y_rel,
+                                "crowd_person_count": v.crowd_person_count,
+                                "source": v.source,
+                                "snapshot_url": v.snapshot_url,
+                                "person_crop_url": v.person_crop_url,
+                                "telegram_json_url": v.telegram_json_url,
+                                "telegram_caption": v.telegram_caption,
+                                "clip_url": v.clip_url,
+                                "status": v.status,
+                            }
+                            for v in v_list
+                        ]
+                    }
+        except Exception:
+            pass
         return {"events": system.events}
 
     @app.post("/api/violations/{alert_id}/flag")
     def api_flag_violation(alert_id: str, req: FlagReq):
-        for ev in system.events:
-            if ev["id"] == alert_id:
-                ev["status"] = req.status
-                system._save_json(EVENTS_JSON, system.events[:200])
-                system.broadcast_ws({"type": "violation_updated", "event": ev})
-                return {"ok": True, "event": ev}
+        updated = system.flag_violation_status(alert_id, req.status)
+        if updated:
+            return {"ok": True, "event": updated}
         raise HTTPException(status_code=404, detail="İhlal bulunamadı")
 
     @app.get("/api/recordings")
@@ -1058,6 +1262,14 @@ def create_app(system: GokboruLiveSystem, port: int = 8000) -> FastAPI:
         system.clips.clear()
         system._save_json(EVENTS_JSON, [])
         system._save_json(CLIPS_JSON, [])
+        try:
+            from backend.app.database import SessionLocal
+            from backend.app.models import Violation
+            with SessionLocal() as db:
+                db.query(Violation).delete()
+                db.commit()
+        except Exception:
+            pass
         return {"ok": True}
 
     return app

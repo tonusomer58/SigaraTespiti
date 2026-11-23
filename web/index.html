@@ -266,6 +266,9 @@
       <span id="connPill" class="pill off"><span class="dot"></span><span id="connText">Bağlanıyor...</span></span>
       <span id="alarmPill" class="pill alert"><span id="alarmCount">0</span> İhlal Kaydı</span>
       <span id="fpsPill" class="pill fps"><span id="fpsVal">0.0</span> FPS</span>
+      <span id="aiEnginePill" class="pill" style="border-color:#06b6d4;color:#22d3ee;background:#06b6d418;">YOLO11</span>
+      <span class="pill" style="border-color:#10b981;color:#34d399;background:#10b98118;">SQLAlchemy ORM</span>
+      <a href="/docs" target="_blank" class="pill" style="border-color:#a855f7;color:#c084fc;background:#a855f718;text-decoration:none;">Swagger / OpenAPI (/docs)</a>
       <a href="/mobile" target="_blank" class="pill mob">Mobil Paneli Aç (/mobile)</a>
     </div>
   </header>
@@ -292,9 +295,15 @@
         <div class="panel">
           <div class="stream-wrap">
             <img id="liveStream" src="/stream" alt="GÖKBÖRÜ Canlı Akış" onerror="setTimeout(refreshStreamImg, 1500)" />
+            <video id="webrtcVideo" autoplay playsinline muted style="display:none;width:100%;height:100%;object-fit:contain;background:#000;border-radius:8px;"></video>
           </div>
 
           <div class="toolbar">
+            <div style="display:inline-flex;gap:4px;background:#0b1326;padding:3px;border-radius:8px;border:1px solid var(--border);">
+              <button id="protoMjpeg" class="btn btn-sm btn-primary" onclick="switchStreamProtocol('mjpeg')">MJPEG</button>
+              <button id="protoWebrtc" class="btn btn-sm" onclick="switchStreamProtocol('webrtc')">⚡ WebRTC (&lt;500ms)</button>
+              <button id="protoHls" class="btn btn-sm" onclick="switchStreamProtocol('hls')">HLS</button>
+            </div>
             <input id="sourceInput" type="text" style="flex:1;min-width:220px;" placeholder="http://192.168.1.45:8080/video veya 0 (Webcam) veya test_videos/..." />
             <button class="btn btn-primary" onclick="connectSource()">Kameraya Bağlan</button>
             <button class="btn" onclick="refreshStreamImg()">Akışı Yenile</button>
@@ -399,6 +408,17 @@
       document.getElementById("confLbl").textContent = st.cig_conf;
       document.getElementById("consecSlider").value = st.consec;
       document.getElementById("consecLbl").textContent = st.consec;
+      if (st.ai_backend) {
+        const engPill = document.getElementById("aiEnginePill");
+        if (engPill) {
+          engPill.textContent = (st.is_tensorrt ? "⚡ " : "") + st.ai_backend;
+          if (st.is_tensorrt) {
+            engPill.style.borderColor = "#f59e0b";
+            engPill.style.color = "#fcd34d";
+            engPill.style.background = "#f59e0b22";
+          }
+        }
+      }
       if (st.mobile_urls && st.mobile_urls.length > 0) {
         mobileUrl = st.mobile_urls[0];
         document.getElementById("mobileUrlCode").textContent = mobileUrl;
@@ -640,8 +660,81 @@
       ws.onclose = () => setTimeout(setupWS, 2000);
     }
 
+    let currentStreamProto = "mjpeg";
+    let webrtcPlayer = null;
+    let hlsPlayer = null;
+
+    function stopExternalPlayers() {
+      if (webrtcPlayer) { webrtcPlayer.stop(); webrtcPlayer = null; }
+      if (hlsPlayer) { hlsPlayer.destroy(); hlsPlayer = null; }
+    }
+
+    async function switchStreamProtocol(proto) {
+      currentStreamProto = proto;
+      const img = document.getElementById("liveStream");
+      const vid = document.getElementById("webrtcVideo");
+      const statusEl = document.getElementById("uploadStatus");
+      document.getElementById("protoMjpeg").className = "btn btn-sm " + (proto === "mjpeg" ? "btn-primary" : "");
+      document.getElementById("protoWebrtc").className = "btn btn-sm " + (proto === "webrtc" ? "btn-primary" : "");
+      document.getElementById("protoHls").className = "btn btn-sm " + (proto === "hls" ? "btn-primary" : "");
+
+      stopExternalPlayers();
+
+      if (proto === "mjpeg") {
+        vid.style.display = "none";
+        img.style.display = "block";
+        statusEl.textContent = "";
+        refreshStreamImg();
+      } else if (proto === "webrtc") {
+        img.style.display = "none";
+        vid.style.display = "block";
+        statusEl.textContent = "MediaMTX WebRTC (<500ms) bağlantısı kuruluyor...";
+        try {
+          if (typeof GokboruWebRTCPlayer !== "undefined") {
+            const whepUrl = `http://${location.hostname}:8889/cam1/whep`;
+            webrtcPlayer = new GokboruWebRTCPlayer(vid, whepUrl);
+            await webrtcPlayer.start();
+            statusEl.textContent = "⚡ WebRTC (WHEP) canlı akışı aktif (<500 ms gecikme).";
+          } else {
+            throw new Error("GokboruWebRTCPlayer yüklenemedi.");
+          }
+        } catch (e) {
+          console.warn("WebRTC akışı bağlanamadı (MediaMTX 8889 kontrol ediniz):", e);
+          statusEl.textContent = "WebRTC bağlanamadı (yayın hazırlanıyor olabilir), MJPEG moduna dönüldü.";
+          switchStreamProtocol("mjpeg");
+        }
+      } else if (proto === "hls") {
+        img.style.display = "none";
+        vid.style.display = "block";
+        const hlsUrl = `http://${location.hostname}:8888/cam1/index.m3u8`;
+        statusEl.textContent = "MediaMTX Low-Latency HLS yükleniyor...";
+        if (typeof Hls !== "undefined" && Hls.isSupported()) {
+          hlsPlayer = new Hls({ lowLatencyMode: true, liveSyncDurationCount: 2 });
+          hlsPlayer.loadSource(hlsUrl);
+          hlsPlayer.attachMedia(vid);
+          hlsPlayer.on(Hls.Events.MANIFEST_PARSED, () => {
+            vid.play().catch(e => console.warn(e));
+            statusEl.textContent = "📡 MediaMTX Low-Latency HLS akışı aktif.";
+          });
+          hlsPlayer.on(Hls.Events.ERROR, (ev, data) => {
+            if (data.fatal) {
+              statusEl.textContent = "HLS akışı henüz hazır değil, birkaç saniye sonra tekrar deneyin.";
+            }
+          });
+        } else if (vid.canPlayType("application/vnd.apple.mpegurl")) {
+          vid.src = hlsUrl;
+          vid.play().catch(e => console.warn(e));
+          statusEl.textContent = "📡 Native HLS akışı aktif.";
+        } else {
+          statusEl.textContent = "Tarayıcı HLS desteklemiyor, WebRTC veya MJPEG seçebilirsiniz.";
+        }
+      }
+    }
+
     loadInitialStatus();
     setupWS();
   </script>
+  <script src="https://cdn.jsdelivr.net/npm/hls.js@1/dist/hls.min.js"></script>
+  <script src="/streaming/webrtc_client.js"></script>
 </body>
 </html>

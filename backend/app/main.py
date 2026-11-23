@@ -65,10 +65,23 @@ async def lifespan(app: FastAPI):
     # 2. Bellek içi bildirim kuyruğunu başlat (Redis yoksa fallback)
     await memory_queue.start()
 
+    # 3. Telegram etkileşimli buton dinleyicisini başlat
+    try:
+        from backend.notifications.telegram_service import telegram_service
+        if telegram_service.enabled:
+            await telegram_service.start_polling()
+    except Exception as e:
+        logger.warning(f"Telegram dinleyici başlatılamadı: {e}")
+
     yield
 
     # Kapanış işlemleri
     logger.info("GÖKBÖRÜ servisleri kapatılıyor...")
+    try:
+        from backend.notifications.telegram_service import telegram_service
+        await telegram_service.stop_polling()
+    except Exception:
+        pass
     await memory_queue.stop()
 
 

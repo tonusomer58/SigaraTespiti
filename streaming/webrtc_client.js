@@ -24,9 +24,8 @@ class GokboruWebRTCPlayer {
       ]
     });
 
-    // Medya izleyicisi ekle
+    // Video-only alıcı ekle (CCTV / AI HUD yayınında ses kanalı yoktur)
     this.pc.addTransceiver("video", { direction: "recvonly" });
-    this.pc.addTransceiver("audio", { direction: "recvonly" });
 
     this.pc.ontrack = (event) => {
       if (this.videoElement && event.streams && event.streams[0]) {

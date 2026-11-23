@@ -41,5 +41,10 @@ recordings/
 # Ortam Değişkenleri
 .env
 
+# Yerel MediaMTX ikili dosyaları ve otomatik sertifikalar
+streaming/bin/
+auto.crt
+auto.key
+
 # Frontend (React / Vite) bağımlılıkları
 frontend/node_modules/

@@ -38,6 +38,12 @@ REQUIRED_MODULES: List[Tuple[str, str]] = [
     ("uvicorn", "uvicorn[standard]>=0.30.0"),
     ("websockets", "websockets>=12.0"),
     ("pydantic", "pydantic>=2.7.0"),
+    ("pydantic_settings", "pydantic-settings>=2.2.0"),
+    ("sqlalchemy", "SQLAlchemy>=2.0.28"),
+    ("httpx", "httpx>=0.27.0"),
+    ("dotenv", "python-dotenv>=1.0.1"),
+    ("multipart", "python-multipart>=0.0.9"),
+    ("imageio_ffmpeg", "imageio-ffmpeg>=0.5.1"),
     ("lap", "lap>=0.5.12"),
     ("tqdm", "tqdm>=4.66.0"),
 ]
