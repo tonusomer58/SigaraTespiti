@@ -24,12 +24,21 @@ export default function CameraTile({
   const isLocalWebcam =
     camera.stream_key === "webcam" && !camera.mjpeg_url;
 
-  const [protocolPref, setProtocolPref] = useState(
-    isLocalWebcam ? "webcam" : camera.mjpeg_url && !camera.webrtc_url ? "mjpeg" : "auto"
-  ); // auto | webrtc | hls | mjpeg | webcam | browser_cam
+  const getDefaultProto = () =>
+    isLocalWebcam ? "webcam" : camera.mjpeg_url && !camera.webrtc_url ? "mjpeg" : "auto";
+
+  const [protocolPref, setProtocolPref] = useState(getDefaultProto); // auto | webrtc | hls | mjpeg | webcam | browser_cam
+  const userSelectedRef = useRef(false);
   const [activeProto, setActiveProto] = useState("init");
   const [statusMsg, setStatusMsg] = useState("Bağlanıyor...");
   const [retryCount, setRetryCount] = useState(0);
+
+  useEffect(() => {
+    userSelectedRef.current = false;
+    setProtocolPref(
+      isLocalWebcam ? "webcam" : camera.mjpeg_url && !camera.webrtc_url ? "mjpeg" : "auto"
+    );
+  }, [camera.id, camera.stream_key, camera.webrtc_url, camera.mjpeg_url, isLocalWebcam]);
 
   const cleanupStreams = () => {
     if (localStreamRef.current) {
@@ -296,7 +305,10 @@ export default function CameraTile({
           </span>
           <select
             value={protocolPref}
-            onChange={(e) => setProtocolPref(e.target.value)}
+            onChange={(e) => {
+              userSelectedRef.current = true;
+              setProtocolPref(e.target.value);
+            }}
             className="bg-[#080e1e] border border-[#1e3358] text-[10px] text-slate-300 rounded px-1 py-0.5 focus:outline-none focus:border-cyan-400"
             title="Yayın Protokolü Seç"
           >

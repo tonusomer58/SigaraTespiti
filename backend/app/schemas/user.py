@@ -1,14 +1,31 @@
+import re
 from datetime import datetime
 from typing import Optional
-from pydantic import BaseModel, Field, EmailStr, ConfigDict
+from pydantic import BaseModel, Field, ConfigDict, field_validator
+
+_EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+
+
+def _validate_email_syntax(v: Optional[str]) -> Optional[str]:
+    if v is None:
+        return None
+    cleaned = v.strip()
+    if not _EMAIL_RE.match(cleaned):
+        raise ValueError("Geçerli bir e-posta adresi giriniz (ör. admin@gokboru.local)")
+    return cleaned
 
 
 class UserBase(BaseModel):
     username: str = Field(..., example="operator1")
     full_name: str = Field(..., example="Ahmet Yılmaz")
-    email: Optional[EmailStr] = Field(None, example="operator1@gokboru.local")
+    email: Optional[str] = Field(None, example="operator1@gokboru.local")
     role: str = Field("OPERATOR", example="OPERATOR", description="ADMIN | OPERATOR | VIEWER")
     is_active: bool = True
+
+    @field_validator("email")
+    @classmethod
+    def check_email(cls, v: Optional[str]) -> Optional[str]:
+        return _validate_email_syntax(v)
 
 
 class UserCreate(UserBase):
@@ -17,10 +34,15 @@ class UserCreate(UserBase):
 
 class UserUpdate(BaseModel):
     full_name: Optional[str] = None
-    email: Optional[EmailStr] = None
+    email: Optional[str] = None
     role: Optional[str] = None
     is_active: Optional[bool] = None
     password: Optional[str] = None
+
+    @field_validator("email")
+    @classmethod
+    def check_email(cls, v: Optional[str]) -> Optional[str]:
+        return _validate_email_syntax(v)
 
 
 class UserFCMTokenUpdate(BaseModel):

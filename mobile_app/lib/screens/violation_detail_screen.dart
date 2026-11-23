@@ -60,31 +60,24 @@ class ViolationDetailScreen extends StatelessWidget {
                         ],
                       ),
                       const SizedBox(height: 10),
-                      Container(
-                        height: 180,
-                        width: double.infinity,
-                        decoration: BoxDecoration(
-                          color: const Color(0xFF080D1A),
-                          borderRadius: BorderRadius.circular(10),
-                          border: Border.all(color: const Color(0xFF223861)),
-                        ),
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            const Icon(Icons.videocam, size: 40, color: Color(0xFF00E5FF)),
-                            const SizedBox(height: 8),
-                            Text(
-                              currentEvent.cameraName,
-                              style: const TextStyle(fontWeight: FontWeight.w600),
-                            ),
-                            const SizedBox(height: 4),
-                            Text(
-                              state.isOnline
-                                  ? '${state.serverUrl}/stream/${currentEvent.cameraId}'
-                                  : 'Sunucu bağlandığında canlı kamera akışı açılır',
-                              style: const TextStyle(fontSize: 11, color: Color(0xFF94A3B8)),
-                            ),
-                          ],
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(10),
+                        child: Container(
+                          height: 180,
+                          width: double.infinity,
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF080D1A),
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(color: const Color(0xFF223861)),
+                          ),
+                          child: state.isOnline
+                              ? Image.network(
+                                  '${state.serverUrl}/api/snapshot.jpg?ev=${currentEvent.id}',
+                                  fit: BoxFit.contain,
+                                  gaplessPlayback: true,
+                                  errorBuilder: (_, _, _) => _liveStreamPlaceholder(state, currentEvent),
+                                )
+                              : _liveStreamPlaceholder(state, currentEvent),
                         ),
                       ),
                     ],
@@ -123,14 +116,32 @@ class ViolationDetailScreen extends StatelessWidget {
                           height: 180,
                           width: double.infinity,
                           fit: BoxFit.cover,
-                          errorBuilder: (_, __, ___) => _snapshotPlaceholder(currentEvent),
+                          errorBuilder: (_, _, _) => _snapshotPlaceholder(currentEvent),
                         )
                             : _snapshotPlaceholder(currentEvent),
                       ),
+                      if (currentEvent.personCropUrl != null && currentEvent.personCropUrl!.isNotEmpty) ...[
+                        const SizedBox(height: 10),
+                        const Text(
+                          'İhlal Eden Kişi (Yakın Çekim)',
+                          style: TextStyle(fontSize: 12, color: Color(0xFFF87171), fontWeight: FontWeight.w600),
+                        ),
+                        const SizedBox(height: 6),
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(10),
+                          child: Image.network(
+                            currentEvent.personCropUrl!,
+                            height: 160,
+                            width: double.infinity,
+                            fit: BoxFit.contain,
+                            errorBuilder: (_, _, _) => const SizedBox.shrink(),
+                          ),
+                        ),
+                      ],
                       const SizedBox(height: 12),
-                      Text('Olay No: #${currentEvent.id}', style: const TextStyle(color: Color(0xFF94A3B8), fontSize: 12)),
+                      Text('Olay No: #${currentEvent.id} • Track #${currentEvent.trackId}', style: const TextStyle(color: Color(0xFF94A3B8), fontSize: 12)),
                       const SizedBox(height: 4),
-                      Text('Konum: ${currentEvent.cameraName}', style: const TextStyle(fontSize: 13)),
+                      Text('Konum: ${currentEvent.cameraName} • Y_rel: ${currentEvent.yRel.toStringAsFixed(2)}', style: const TextStyle(fontSize: 13)),
                       const SizedBox(height: 4),
                       Text('Tarih / Saat: ${currentEvent.timestamp}', style: const TextStyle(fontSize: 13)),
                       const SizedBox(height: 16),
@@ -142,18 +153,29 @@ class ViolationDetailScreen extends StatelessWidget {
                                   .read<GokboruBloc>()
                                   .add(VerifyViolationEvent(currentEvent.id, 'false_alarm')),
                               child: Text(
-                                currentEvent.status == 'false_alarm' ? '✓ Yanlış Alarm' : 'Yanlış Alarm',
+                                currentEvent.status == 'false_alarm' ? '✓ Yanlış' : 'Yanlış Alarm',
                               ),
                             ),
                           ),
-                          const SizedBox(width: 10),
+                          const SizedBox(width: 8),
                           Expanded(
                             child: FilledButton(
                               onPressed: () => context
                                   .read<GokboruBloc>()
+                                  .add(VerifyViolationEvent(currentEvent.id, 'dispatched')),
+                              child: Text(
+                                currentEvent.status == 'dispatched' ? '✓ Devriye' : 'Devriyeye İlet',
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: FilledButton.tonal(
+                              onPressed: () => context
+                                  .read<GokboruBloc>()
                                   .add(VerifyViolationEvent(currentEvent.id, 'confirmed')),
                               child: Text(
-                                currentEvent.status == 'confirmed' ? '✓ Onaylandı' : 'İhlali Doğrula',
+                                currentEvent.status == 'confirmed' ? '✓ Onaylı' : 'Doğrula',
                               ),
                             ),
                           ),
@@ -167,6 +189,29 @@ class ViolationDetailScreen extends StatelessWidget {
           ),
         );
       },
+    );
+  }
+
+  Widget _liveStreamPlaceholder(GokboruState state, ViolationEvent currentEvent) {
+    return Column(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        const Icon(Icons.videocam, size: 40, color: Color(0xFF00E5FF)),
+        const SizedBox(height: 8),
+        Text(
+          currentEvent.cameraName,
+          style: const TextStyle(fontWeight: FontWeight.w600),
+          textAlign: TextAlign.center,
+        ),
+        const SizedBox(height: 4),
+        Text(
+          state.isOnline
+              ? '${state.serverUrl}/api/snapshot.jpg'
+              : 'Sunucu bağlandığında canlı kamera akışı açılır',
+          style: const TextStyle(fontSize: 11, color: Color(0xFF94A3B8)),
+          textAlign: TextAlign.center,
+        ),
+      ],
     );
   }
 

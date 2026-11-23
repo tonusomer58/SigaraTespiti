@@ -4,6 +4,7 @@ from sqlalchemy.orm import Session
 
 from backend.app.database import get_db
 from backend.app.models.user import User
+from backend.app.routers.auth import hash_password
 from backend.app.schemas.user import UserCreate, UserUpdate, UserFCMTokenUpdate, UserResponse
 
 router = APIRouter(prefix="/users", tags=["Kullanıcılar & Mobil Cihazlar"])
@@ -26,7 +27,7 @@ def create_user(payload: UserCreate, db: Session = Depends(get_db)):
         username=payload.username,
         full_name=payload.full_name,
         email=payload.email,
-        hashed_password=f"pbkdf2_sha256${payload.password}",
+        hashed_password=hash_password(payload.password),
         role=payload.role,
         is_active=payload.is_active
     )

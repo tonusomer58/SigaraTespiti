@@ -67,12 +67,43 @@ class _IncomingWsViolationEvent extends GokboruEvent {
   List<Object?> get props => [event];
 }
 
+class _IncomingWsTelemetryEvent extends GokboruEvent {
+  final double fps;
+  final String source;
+  final String connectionMsg;
+  const _IncomingWsTelemetryEvent({
+    required this.fps,
+    required this.source,
+    required this.connectionMsg,
+  });
+  @override
+  List<Object?> get props => [fps, source, connectionMsg];
+}
+
+class _IncomingWsUpdateEvent extends GokboruEvent {
+  final ViolationEvent event;
+  const _IncomingWsUpdateEvent(this.event);
+  @override
+  List<Object?> get props => [event];
+}
+
+class _IncomingWsClipReadyEvent extends GokboruEvent {
+  final String alertId;
+  final String clipUrl;
+  const _IncomingWsClipReadyEvent(this.alertId, this.clipUrl);
+  @override
+  List<Object?> get props => [alertId, clipUrl];
+}
+
 class GokboruState extends Equatable {
   final bool isLoading;
   final bool isLoadingMore;
   final bool hasMore;
   final int currentPage;
   final bool isOnline;
+  final double liveFps;
+  final String streamSource;
+  final String connectionMsg;
   final String serverUrl;
   final String selectedCamera;
   final List<String> authorizedCameras;
@@ -88,6 +119,9 @@ class GokboruState extends Equatable {
     this.hasMore = true,
     this.currentPage = 1,
     this.isOnline = false,
+    this.liveFps = 0.0,
+    this.streamSource = '',
+    this.connectionMsg = '',
     this.serverUrl = 'http://10.0.2.2:8000',
     this.selectedCamera = 'TÜMÜ',
     this.authorizedCameras = const ['CAM-01', 'CAM-02', 'CAM-03'],
@@ -114,6 +148,9 @@ class GokboruState extends Equatable {
     bool? hasMore,
     int? currentPage,
     bool? isOnline,
+    double? liveFps,
+    String? streamSource,
+    String? connectionMsg,
     String? serverUrl,
     String? selectedCamera,
     List<String>? authorizedCameras,
@@ -129,6 +166,9 @@ class GokboruState extends Equatable {
       hasMore: hasMore ?? this.hasMore,
       currentPage: currentPage ?? this.currentPage,
       isOnline: isOnline ?? this.isOnline,
+      liveFps: liveFps ?? this.liveFps,
+      streamSource: streamSource ?? this.streamSource,
+      connectionMsg: connectionMsg ?? this.connectionMsg,
       serverUrl: serverUrl ?? this.serverUrl,
       selectedCamera: selectedCamera ?? this.selectedCamera,
       authorizedCameras: authorizedCameras ?? this.authorizedCameras,
@@ -147,6 +187,9 @@ class GokboruState extends Equatable {
     hasMore,
     currentPage,
     isOnline,
+    liveFps,
+    streamSource,
+    connectionMsg,
     serverUrl,
     selectedCamera,
     authorizedCameras,
@@ -183,6 +226,9 @@ class GokboruBloc extends Bloc<GokboruEvent, GokboruState> {
     on<UpdateServerUrlEvent>(_onUpdateServerUrl);
     on<TriggerTestNotificationEvent>(_onTriggerTestNotification);
     on<_IncomingWsViolationEvent>(_onIncomingWsEvent);
+    on<_IncomingWsTelemetryEvent>(_onIncomingTelemetryEvent);
+    on<_IncomingWsUpdateEvent>(_onIncomingUpdateEvent);
+    on<_IncomingWsClipReadyEvent>(_onIncomingClipReadyEvent);
 
     // İP 6.6: Kör noktalarda internet gidip geldiğinde otomatik senkronizasyon
     _connectivitySub = Connectivity().onConnectivityChanged.listen((results) {
@@ -268,13 +314,42 @@ class GokboruBloc extends Bloc<GokboruEvent, GokboruState> {
     _wsSub?.cancel();
     _wsChannel?.sink.close();
     try {
-      final wsUrl = repository.getServerUrl().replaceFirst('http', 'ws');
+      final baseUrl = repository.getServerUrl();
+      final wsUrl = baseUrl.replaceFirst('http', 'ws');
       _wsChannel = WebSocketChannel.connect(Uri.parse('$wsUrl/ws'));
       _wsSub = _wsChannel!.stream.listen(
             (raw) {
           final decoded = jsonDecode(raw.toString());
-          if (decoded is Map<String, dynamic>) {
-            add(_IncomingWsViolationEvent(ViolationEvent.fromJson(decoded)));
+          if (decoded is! Map<String, dynamic>) return;
+          final msgType = decoded['type']?.toString();
+          if (msgType == 'telemetry') {
+            add(_IncomingWsTelemetryEvent(
+              fps: double.tryParse((decoded['fps'] ?? 0).toString()) ?? 0.0,
+              source: (decoded['source'] ?? '').toString(),
+              connectionMsg: (decoded['connection_msg'] ?? '').toString(),
+            ));
+          } else if (msgType == 'violation') {
+            final evPayload = decoded['event'];
+            if (evPayload is Map) {
+              add(_IncomingWsViolationEvent(
+                ViolationEvent.fromJson(Map<String, dynamic>.from(evPayload), baseUrl: baseUrl),
+              ));
+            }
+          } else if (msgType == 'violation_updated') {
+            final evPayload = decoded['event'];
+            if (evPayload is Map) {
+              add(_IncomingWsUpdateEvent(
+                ViolationEvent.fromJson(Map<String, dynamic>.from(evPayload), baseUrl: baseUrl),
+              ));
+            }
+          } else if (msgType == 'clip_ready') {
+            final alertId = decoded['alert_id']?.toString();
+            final resolvedClip = ViolationEvent.resolveMediaUrl(decoded['clip_url']?.toString(), baseUrl: baseUrl);
+            if (alertId != null && resolvedClip != null) {
+              add(_IncomingWsClipReadyEvent(alertId, resolvedClip));
+            }
+          } else if (msgType == null && (decoded.containsKey('id') || decoded.containsKey('event_id'))) {
+            add(_IncomingWsViolationEvent(ViolationEvent.fromJson(decoded, baseUrl: baseUrl)));
           }
         },
         onError: (_) {},
@@ -283,11 +358,41 @@ class GokboruBloc extends Bloc<GokboruEvent, GokboruState> {
     } catch (_) {}
   }
 
+  void _onIncomingTelemetryEvent(_IncomingWsTelemetryEvent event, Emitter<GokboruState> emit) {
+    emit(state.copyWith(
+      isOnline: true,
+      liveFps: event.fps,
+      streamSource: event.source,
+      connectionMsg: event.connectionMsg,
+    ));
+  }
+
+  Future<void> _onIncomingUpdateEvent(_IncomingWsUpdateEvent event, Emitter<GokboruState> emit) async {
+    final updated = state.allEvents
+        .map((e) => e.id == event.event.id ? event.event : e)
+        .toList();
+    await repository.cacheEvents(updated);
+    emit(state.copyWith(isOnline: true, allEvents: updated));
+  }
+
+  Future<void> _onIncomingClipReadyEvent(_IncomingWsClipReadyEvent event, Emitter<GokboruState> emit) async {
+    final updated = state.allEvents
+        .map((e) => e.id == event.alertId ? e.copyWith(clipUrl: event.clipUrl) : e)
+        .toList();
+    await repository.cacheEvents(updated);
+    emit(state.copyWith(isOnline: true, allEvents: updated));
+  }
+
   Future<void> _onIncomingWsEvent(_IncomingWsViolationEvent event, Emitter<GokboruState> emit) async {
     await repository.flushSyncQueue();
-    final updated = [event.event, ...state.allEvents];
+    final alreadyExists = state.allEvents.any((e) => e.id == event.event.id);
+    final updated = alreadyExists
+        ? state.allEvents.map((e) => e.id == event.event.id ? event.event : e).toList()
+        : [event.event, ...state.allEvents];
     await repository.cacheEvents(updated);
-    await NotificationService.instance.showViolationNotification(event.event);
+    if (!alreadyExists) {
+      await NotificationService.instance.showViolationNotification(event.event);
+    }
     emit(state.copyWith(
       isOnline: true,
       allEvents: updated,

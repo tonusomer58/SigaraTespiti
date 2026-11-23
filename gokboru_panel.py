@@ -19,6 +19,7 @@ import cv2
 import numpy as np
 import uvicorn
 from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
@@ -62,18 +63,37 @@ def get_lan_ips() -> List[str]:
 
 
 def open_browser_mp4_writer(out_path: str, fps: float, width: int, height: int) -> Tuple[cv2.VideoWriter, Tuple[int, int]]:
-    """Open an H.264 MP4 writer via Windows Media Foundation (playable directly in Web/Mobile HTML5 <video>)."""
+    """Open an H.264 MP4 writer (MSMF on Windows, avc1/H264 on POSIX, mp4v fallback)."""
     ew = max(2, width - (width % 2))
     eh = max(2, height - (height % 2))
     safe_fps = max(5.0, min(60.0, float(fps or 20.0)))
 
-    writer = cv2.VideoWriter(out_path, cv2.CAP_MSMF, cv2.VideoWriter_fourcc(*"H264"), safe_fps, (ew, eh))
-    if writer.isOpened():
-        return writer, (ew, eh)
-    writer.release()
+    if os.name == "nt":
+        writer = cv2.VideoWriter(out_path, cv2.CAP_MSMF, cv2.VideoWriter_fourcc(*"H264"), safe_fps, (ew, eh))
+        if writer.isOpened():
+            return writer, (ew, eh)
+        writer.release()
+    else:
+        for codec in ("avc1", "H264"):
+            writer = cv2.VideoWriter(out_path, cv2.VideoWriter_fourcc(*codec), safe_fps, (ew, eh))
+            if writer.isOpened():
+                return writer, (ew, eh)
+            writer.release()
 
     writer = cv2.VideoWriter(out_path, cv2.VideoWriter_fourcc(*"mp4v"), safe_fps, (ew, eh))
     return writer, (ew, eh)
+
+
+def normalize_flag_status(raw_status: str) -> str:
+    s = (raw_status or "").strip().lower()
+    mapping = {
+        "confirmed": "CONFIRMED",
+        "dispatched": "DISPATCHED",
+        "false_positive": "FALSE_POSITIVE",
+        "false_alarm": "FALSE_POSITIVE",
+        "new": "CONFIRMED",
+    }
+    return mapping.get(s, (raw_status or "CONFIRMED").strip().upper())
 
 
 def write_even_frame(writer: cv2.VideoWriter, frame: np.ndarray, size: Tuple[int, int]):
@@ -253,6 +273,55 @@ class GokboruLiveSystem:
         except Exception:
             pass
 
+    @staticmethod
+    def _ensure_db_initialized():
+        try:
+            from backend.app.database import init_db
+            init_db()
+        except Exception:
+            pass
+
+    @staticmethod
+    def _sync_clip_to_db(alert_id: Optional[str], clip_url: str):
+        if not alert_id or not clip_url:
+            return
+        try:
+            from backend.app.database import SessionLocal
+            from backend.app.models import Violation
+            with SessionLocal() as db:
+                v = db.query(Violation).filter(Violation.id == alert_id).first()
+                if v:
+                    v.clip_url = clip_url
+                    db.commit()
+        except Exception:
+            pass
+
+    @staticmethod
+    def _sync_flag_to_db(alert_id: str, status_val: str, operator_notes: Optional[str] = None):
+        try:
+            from backend.app.database import SessionLocal
+            from backend.app.models import Violation
+            with SessionLocal() as db:
+                v = db.query(Violation).filter(Violation.id == alert_id).first()
+                if v:
+                    v.status = status_val
+                    if operator_notes is not None:
+                        v.operator_notes = operator_notes
+                    db.commit()
+        except Exception:
+            pass
+
+    @staticmethod
+    def _clear_db_violations():
+        try:
+            from backend.app.database import SessionLocal
+            from backend.app.models import Violation
+            with SessionLocal() as db:
+                db.query(Violation).delete()
+                db.commit()
+        except Exception:
+            pass
+
     def broadcast_ws(self, payload: Dict[str, Any]):
         if self.ws_loop is None or not self.ws_clients:
             return
@@ -378,10 +447,11 @@ class GokboruLiveSystem:
                     with urllib.request.urlopen(req, timeout=2.5) as r2:
                         jpg_bytes = r2.read()
                     if jpg_bytes.startswith(b"\xff\xd8"):
-                        with self.raw_lock:
+                        with self.raw_cond:
                             self.latest_raw_jpg = jpg_bytes
                             self.latest_raw_frame = None
                             self.latest_raw_seq += 1
+                            self.raw_cond.notify_all()
                 except Exception:
                     self.connected = False
                     self.connection_msg = "IP kamera yanıt vermiyor, yeniden bağlanılıyor..."
@@ -666,7 +736,7 @@ class GokboruLiveSystem:
 
         now = time.time()
         with self.overlay_lock:
-            overlays = self.latest_overlays if (now - self.latest_overlays_ts) <= 1.0 else []
+            overlays = self.latest_overlays if (now - self.latest_overlays_ts) <= 2.5 else []
         if overlays:
             GokboruEngine.draw_overlays(disp, overlays)
 
@@ -808,6 +878,7 @@ class GokboruLiveSystem:
                         ev["clip_url"] = clip_url
                         break
                 self._save_json(EVENTS_JSON, self.events[:200])
+                self._sync_clip_to_db(alert_id, clip_url)
                 rec = {
                     "id": f"rec_{fname}",
                     "filename": fname,
@@ -927,12 +998,14 @@ class GokboruLiveSystem:
                     fr = cv2.resize(fr, (ow, oh))
                 sim_now = f_idx / src_fps
                 with self.engine_lock:
-                    ann, events = temp_engine.process_frame(fr, now=sim_now)
+                    ann, events = temp_engine.process_frame(fr, now=sim_now, source_name=orig_name)
+                    packets = list(temp_engine.last_violation_packets)
+                    crowd_cnt = len(temp_engine.tracks)
                 hud = draw_live_hud(ann, out_fps, orig_name, True, alarms)
                 if wr.isOpened():
                     write_even_frame(wr, hud, sz)
 
-                for tid, cig_info, raw_alert_path in events:
+                for idx_ev, (tid, cig_info, raw_alert_path) in enumerate(events):
                     alarms += 1
                     snap_name = f"upload_{ts_slug}_f{f_idx}_id{tid}.jpg"
                     snap_path = os.path.join(ALERTS_IMG_DIR, snap_name)
@@ -942,18 +1015,50 @@ class GokboruLiveSystem:
                             os.remove(raw_alert_path)
                         except OSError:
                             pass
+
+                    pkt = packets[idx_ev] if idx_ev < len(packets) else {}
+                    person_snap_url = None
+                    tg_json_url = None
+                    raw_crop = pkt.get("person_crop_image")
+                    if raw_crop and os.path.exists(raw_crop):
+                        person_snap_name = f"upload_{ts_slug}_f{f_idx}_id{tid}_person.jpg"
+                        person_snap_path = os.path.join(ALERTS_IMG_DIR, person_snap_name)
+                        os.replace(raw_crop, person_snap_path)
+                        person_snap_url = f"/media/alerts/{person_snap_name}"
+                        pkt["person_crop_image"] = person_snap_path
+
+                    raw_tg = pkt.get("telegram_json")
+                    if raw_tg and os.path.exists(raw_tg):
+                        tg_json_name = f"upload_{ts_slug}_f{f_idx}_id{tid}_telegram.json"
+                        tg_json_path = os.path.join(ALERTS_IMG_DIR, tg_json_name)
+                        pkt["full_image"] = snap_path
+                        with open(tg_json_path, "w", encoding="utf-8") as jf:
+                            json.dump(pkt, jf, ensure_ascii=False, indent=2)
+                        if os.path.abspath(raw_tg) != os.path.abspath(tg_json_path):
+                            try:
+                                os.remove(raw_tg)
+                            except OSError:
+                                pass
+                        tg_json_url = f"/media/alerts/{tg_json_name}"
+
                     ev = {
                         "id": f"alert_{ts_slug}_{f_idx}_{tid}",
                         "timestamp": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
                         "track_id": tid,
                         "conf": round(float(cig_info[4]), 3),
                         "y_rel": round(float(cig_info[5]), 3),
+                        "crowd_person_count": pkt.get("crowd_person_count", max(1, crowd_cnt)),
                         "source": f"Telefon Kaydı ({orig_name})",
                         "snapshot_url": f"/media/alerts/{snap_name}",
+                        "person_crop_url": person_snap_url,
+                        "telegram_json_url": tg_json_url,
+                        "telegram_caption": pkt.get("telegram_caption", ""),
                         "clip_url": f"/media/clips/{out_name}",
                         "status": "CONFIRMED",
                     }
                     self.events.insert(0, ev)
+                    self._persist_violation_to_db(ev)
+                    self.broadcast_ws({"type": "violation", "event": ev})
         finally:
             cap.release()
             wr.release()
@@ -990,11 +1095,13 @@ class ConfigReq(BaseModel):
 
 class FlagReq(BaseModel):
     status: str  # CONFIRMED | DISPATCHED | FALSE_POSITIVE
+    operator_notes: Optional[str] = None
 
 
 def create_app(system: GokboruLiveSystem, port: int = 8000) -> FastAPI:
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
+        system._ensure_db_initialized()
         system.ws_loop = asyncio.get_running_loop()
 
         async def telemetry_broadcaster():
@@ -1028,6 +1135,13 @@ def create_app(system: GokboruLiveSystem, port: int = 8000) -> FastAPI:
             system.stop_stream()
 
     app = FastAPI(title="GÖKBÖRÜ Web & Mobil Yönetim Paneli", lifespan=lifespan)
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=["*"],
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
     app.mount("/media/alerts", StaticFiles(directory=ALERTS_IMG_DIR), name="alerts_media")
     app.mount("/media/clips", StaticFiles(directory=CLIPS_DIR), name="clips_media")
     web_dist_assets = os.path.join(WEB_DIR, "dist", "assets")
@@ -1091,6 +1205,10 @@ def create_app(system: GokboruLiveSystem, port: int = 8000) -> FastAPI:
             },
         )
 
+    @app.get("/stream/webcam")
+    async def webcam_mjpeg_stream(request: Request):
+        return await mjpeg_stream(request)
+
     @app.websocket("/ws")
     async def ws_endpoint(websocket: WebSocket):
         await websocket.accept()
@@ -1102,6 +1220,17 @@ def create_app(system: GokboruLiveSystem, port: int = 8000) -> FastAPI:
             system.ws_clients.discard(websocket)
         except Exception:
             system.ws_clients.discard(websocket)
+
+    @app.get("/api/snapshot.jpg")
+    def api_latest_snapshot():
+        if system.latest_jpeg is None:
+            raise HTTPException(status_code=503, detail="Henüz canlı kare hazır değil.")
+        from fastapi.responses import Response
+        return Response(
+            content=system.latest_jpeg,
+            media_type="image/jpeg",
+            headers={"Cache-Control": "no-store, no-cache, must-revalidate, max-age=0"},
+        )
 
     @app.get("/api/status")
     def api_status():
@@ -1121,6 +1250,9 @@ def create_app(system: GokboruLiveSystem, port: int = 8000) -> FastAPI:
             "connection_msg": system.connection_msg,
             "fps": round(system.fps, 1),
             "is_recording": system.manual_rec_writer is not None,
+            "active_tracks": system.active_tracks,
+            "total_alarms": len(system.events),
+            "total_clips": len(system.clips),
             "cig_conf": system.engine.cig_conf,
             "consec": system.engine.consecutive_threshold,
             "lan_urls": [f"http://{ip}:{port}" for ip in ips],
@@ -1155,15 +1287,28 @@ def create_app(system: GokboruLiveSystem, port: int = 8000) -> FastAPI:
         return {"recording": False, "clip": rec}
 
     @app.get("/api/violations")
-    def api_violations():
-        return {"events": system.events}
+    def api_violations(page: int = 1, limit: Optional[int] = None):
+        if limit is not None and limit > 0:
+            safe_page = max(1, page)
+            safe_limit = min(200, max(1, limit))
+            start = (safe_page - 1) * safe_limit
+            items = system.events[start : start + safe_limit]
+            return {"events": items, "total": len(system.events), "page": safe_page}
+        return {"events": system.events, "total": len(system.events), "page": 1}
 
     @app.post("/api/violations/{alert_id}/flag")
+    @app.post("/api/violations/{alert_id}/status")
     def api_flag_violation(alert_id: str, req: FlagReq):
+        target_status = normalize_flag_status(req.status)
+        if target_status not in {"CONFIRMED", "DISPATCHED", "FALSE_POSITIVE"}:
+            raise HTTPException(status_code=400, detail="Geçersiz durum değeri.")
         for ev in system.events:
             if ev["id"] == alert_id:
-                ev["status"] = req.status
+                ev["status"] = target_status
+                if req.operator_notes is not None:
+                    ev["operator_notes"] = req.operator_notes
                 system._save_json(EVENTS_JSON, system.events[:200])
+                system._sync_flag_to_db(alert_id, target_status, req.operator_notes)
                 system.broadcast_ws({"type": "violation_updated", "event": ev})
                 return {"ok": True, "event": ev}
         raise HTTPException(status_code=404, detail="İhlal bulunamadı")
@@ -1190,6 +1335,7 @@ def create_app(system: GokboruLiveSystem, port: int = 8000) -> FastAPI:
         system.clips.clear()
         system._save_json(EVENTS_JSON, [])
         system._save_json(CLIPS_JSON, [])
+        system._clear_db_violations()
         return {"ok": True}
 
     return app

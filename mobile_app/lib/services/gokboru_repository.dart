@@ -80,10 +80,11 @@ class GokboruRepository {
       final raw = _syncBox.get(key);
       if (raw == null) continue;
       final payload = Map<String, dynamic>.from(jsonDecode(raw));
+      final backendStatus = ViolationEvent.toBackendStatus(payload['status']?.toString());
       try {
         await _dio.post(
-          '$baseUrl/api/violations/${payload['event_id']}/status',
-          data: {'status': payload['status']},
+          '$baseUrl/api/violations/${payload['event_id']}/flag',
+          data: {'status': backendStatus},
         );
         await _syncBox.delete(key);
         syncedCount++;
@@ -127,7 +128,7 @@ class GokboruRepository {
           : (data is Map ? (data['violations'] ?? data['events'] ?? data['items'] ?? []) : []);
 
       final events = rawList
-          .map((e) => ViolationEvent.fromJson(Map<String, dynamic>.from(e)))
+          .map((e) => ViolationEvent.fromJson(Map<String, dynamic>.from(e), baseUrl: baseUrl))
           .toList();
 
       if (page == 1) {
@@ -147,17 +148,19 @@ class GokboruRepository {
   }
 
   Future<bool> updateEventStatus(String eventId, String newStatus) async {
+    final normalized = ViolationEvent.normalizeStatus(newStatus);
+    final backendStatus = ViolationEvent.toBackendStatus(normalized);
     final current = getCachedEvents();
-    final updated = current.map((e) => e.id == eventId ? e.copyWith(status: newStatus) : e).toList();
+    final updated = current.map((e) => e.id == eventId ? e.copyWith(status: normalized) : e).toList();
     await cacheEvents(updated);
 
     try {
       final baseUrl = getServerUrl();
-      await _dio.post('$baseUrl/api/violations/$eventId/status', data: {'status': newStatus});
+      await _dio.post('$baseUrl/api/violations/$eventId/flag', data: {'status': backendStatus});
       await _syncBox.delete(eventId);
       return true;
     } catch (_) {
-      await _enqueueSyncAction(eventId, newStatus);
+      await _enqueueSyncAction(eventId, normalized);
       return false;
     }
   }

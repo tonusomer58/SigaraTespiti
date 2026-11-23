@@ -160,6 +160,41 @@ class ConfigReq(BaseModel):
 
 class FlagReq(BaseModel):
     status: str  # CONFIRMED | DISPATCHED | FALSE_POSITIVE
+    operator_notes: Optional[str] = None
+
+
+def _normalize_flag_status(raw_status: str) -> str:
+    s = (raw_status or "").strip().lower()
+    mapping = {
+        "confirmed": "CONFIRMED",
+        "dispatched": "DISPATCHED",
+        "false_positive": "FALSE_POSITIVE",
+        "false_alarm": "FALSE_POSITIVE",
+        "new": "CONFIRMED",
+    }
+    return mapping.get(s, (raw_status or "CONFIRMED").strip().upper())
+
+
+def _violation_to_legacy_dict(v: Violation) -> Dict[str, Any]:
+    return {
+        "id": v.id,
+        "camera_id": v.camera_id,
+        "camera_name": v.camera.name if v.camera else None,
+        "camera_location": v.camera.location if v.camera else None,
+        "timestamp": v.timestamp.strftime("%Y-%m-%d %H:%M:%S"),
+        "track_id": v.track_id,
+        "conf": v.conf,
+        "y_rel": v.y_rel,
+        "crowd_person_count": v.crowd_person_count,
+        "source": v.source,
+        "snapshot_url": v.snapshot_url,
+        "person_crop_url": v.person_crop_url,
+        "telegram_json_url": v.telegram_json_url,
+        "telegram_caption": v.telegram_caption,
+        "clip_url": v.clip_url,
+        "operator_notes": v.operator_notes,
+        "status": v.status,
+    }
 
 
 @router.get("/", response_class=HTMLResponse, include_in_schema=False)
@@ -182,31 +217,43 @@ async def mobile_page():
 
 
 @router.get("/stream", include_in_schema=False)
-def mjpeg_stream():
-    """Düşük bant genişliği veya tarayıcı doğrudan MJPEG akış desteği."""
+async def mjpeg_stream(request: Request):
+    """Düşük bant genişliği veya tarayıcı doğrudan asenkron MJPEG akış desteği."""
     if active_system is None:
         raise HTTPException(status_code=503, detail="AI Akış motoru henüz hazır değil.")
 
-    def frame_generator():
+    async def frame_generator():
+        waiter = asyncio.Event()
+        active_system.jpeg_async_waiters.add(waiter)
         last_seq = -1
         last_sent_t = 0.0
-        while True:
-            with active_system.jpeg_cond:
-                if active_system.latest_jpeg_seq == last_seq:
-                    active_system.jpeg_cond.wait(timeout=0.5)
-                jpg = active_system.latest_jpeg
+        try:
+            while True:
+                if await request.is_disconnected():
+                    break
                 seq = active_system.latest_jpeg_seq
-            now_t = time.time()
-            if jpg is not None and (seq != last_seq or (now_t - last_sent_t) >= 1.5):
-                last_seq = seq
-                last_sent_t = now_t
-                yield (
-                    b"--frame\r\n"
-                    b"Content-Type: image/jpeg\r\n"
-                    + f"Content-Length: {len(jpg)}\r\n\r\n".encode("ascii")
-                    + jpg
-                    + b"\r\n"
-                )
+                if seq == last_seq:
+                    waiter.clear()
+                    if active_system.latest_jpeg_seq == last_seq:
+                        try:
+                            await asyncio.wait_for(waiter.wait(), timeout=1.0)
+                        except asyncio.TimeoutError:
+                            pass
+                    seq = active_system.latest_jpeg_seq
+                jpg = active_system.latest_jpeg
+                now_t = time.time()
+                if jpg is not None and (seq != last_seq or (now_t - last_sent_t) >= 1.5):
+                    last_seq = seq
+                    last_sent_t = now_t
+                    yield (
+                        b"--frame\r\n"
+                        b"Content-Type: image/jpeg\r\n"
+                        + f"Content-Length: {len(jpg)}\r\n\r\n".encode("ascii")
+                        + jpg
+                        + b"\r\n"
+                    )
+        finally:
+            active_system.jpeg_async_waiters.discard(waiter)
 
     return StreamingResponse(
         frame_generator(),
@@ -220,10 +267,10 @@ def mjpeg_stream():
 
 
 @router.get("/stream/webcam", include_in_schema=False)
-def webcam_mjpeg_stream():
+async def webcam_mjpeg_stream(request: Request):
     """Bilgisayarın dahili web kamerasını (index 0) canlı MJPEG olarak yayınlar."""
     if active_system is not None and str(getattr(active_system, "source", "")).strip() == "0":
-        return mjpeg_stream()
+        return await mjpeg_stream(request)
     return StreamingResponse(
         _webcam_broadcaster.stream(),
         media_type="multipart/x-mixed-replace; boundary=frame",
@@ -249,6 +296,19 @@ async def ws_endpoint(websocket: WebSocket):
     except Exception:
         if active_system is not None:
             active_system.ws_clients.discard(websocket)
+
+
+@router.get("/api/snapshot.jpg", include_in_schema=False)
+def api_latest_snapshot():
+    """Flutter ve düşük bantlı istemciler için son işlenen canlı HUD JPEG karesini tekil fotoğraf olarak döner."""
+    if active_system is None or active_system.latest_jpeg is None:
+        raise HTTPException(status_code=503, detail="Henüz canlı kare hazır değil.")
+    from fastapi.responses import Response
+    return Response(
+        content=active_system.latest_jpeg,
+        media_type="image/jpeg",
+        headers={"Cache-Control": "no-store, no-cache, must-revalidate, max-age=0"},
+    )
 
 
 @router.get("/api/status", summary="Sistem ve Telemetri Durumu")
@@ -339,50 +399,46 @@ def api_rec_stop():
 
 
 @router.get("/api/violations", summary="Tüm İhlaller (PostgreSQL Destekli)")
-def api_violations(db: Session = Depends(get_db)):
-    """Ön yüzün beklediği JSON formatında ihlalleri PostgreSQL'den döner."""
-    violations = db.query(Violation).order_by(Violation.timestamp.desc()).limit(200).all()
-    events_list = []
-    for v in violations:
-        events_list.append({
-            "id": v.id,
-            "timestamp": v.timestamp.strftime("%Y-%m-%d %H:%M:%S"),
-            "track_id": v.track_id,
-            "conf": v.conf,
-            "y_rel": v.y_rel,
-            "crowd_person_count": v.crowd_person_count,
-            "source": v.source,
-            "snapshot_url": v.snapshot_url,
-            "person_crop_url": v.person_crop_url,
-            "telegram_json_url": v.telegram_json_url,
-            "telegram_caption": v.telegram_caption,
-            "clip_url": v.clip_url,
-            "status": v.status
-        })
-    return {"events": events_list}
+def api_violations(page: int = 1, limit: Optional[int] = None, db: Session = Depends(get_db)):
+    """Ön yüzün ve mobil istemcinin beklediği JSON formatında ihlalleri PostgreSQL'den döner."""
+    query = db.query(Violation).order_by(Violation.timestamp.desc())
+    total = query.count()
+    if limit is not None and limit > 0:
+        safe_page = max(1, page)
+        safe_limit = min(200, max(1, limit))
+        violations = query.offset((safe_page - 1) * safe_limit).limit(safe_limit).all()
+    else:
+        violations = query.limit(200).all()
+    events_list = [_violation_to_legacy_dict(v) for v in violations]
+    return {"events": events_list, "total": total, "page": page}
 
 
 @router.post("/api/violations/{alert_id}/flag", summary="İhlal Durumu Güncelle (PostgreSQL)")
+@router.post("/api/violations/{alert_id}/status", summary="İhlal Durumu Güncelle (Mobil Uyum)", include_in_schema=False)
 def api_flag_violation(alert_id: str, req: FlagReq, db: Session = Depends(get_db)):
     v = db.query(Violation).filter(Violation.id == alert_id).first()
     if not v:
         raise HTTPException(status_code=404, detail="İhlal bulunamadı")
 
-    v.status = req.status
+    target_status = _normalize_flag_status(req.status)
+    if target_status not in {"CONFIRMED", "DISPATCHED", "FALSE_POSITIVE"}:
+        raise HTTPException(status_code=400, detail="Geçersiz durum değeri.")
+
+    v.status = target_status
+    if req.operator_notes is not None:
+        v.operator_notes = req.operator_notes
     db.commit()
     db.refresh(v)
 
-    ev_dict = {
-        "id": v.id,
-        "timestamp": v.timestamp.strftime("%Y-%m-%d %H:%M:%S"),
-        "track_id": v.track_id,
-        "conf": v.conf,
-        "y_rel": v.y_rel,
-        "status": v.status,
-        "snapshot_url": v.snapshot_url,
-        "clip_url": v.clip_url
-    }
+    ev_dict = _violation_to_legacy_dict(v)
     if active_system is not None:
+        for ev in active_system.events:
+            if ev.get("id") == alert_id:
+                ev["status"] = target_status
+                if req.operator_notes is not None:
+                    ev["operator_notes"] = req.operator_notes
+                break
+        active_system._save_json(settings.EVENTS_JSON, active_system.events[:200])
         active_system.broadcast_ws({"type": "violation_updated", "event": ev_dict})
 
     return {"ok": True, "event": ev_dict}

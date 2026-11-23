@@ -342,6 +342,9 @@ def main():
     writer = None
     fps = cap.get(cv2.CAP_PROP_FPS) or 25.0
     if args.save_video:
+        out_dir = os.path.dirname(os.path.abspath(args.save_video))
+        if out_dir:
+            os.makedirs(out_dir, exist_ok=True)
         w = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
         h = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
         writer = cv2.VideoWriter(args.save_video, cv2.VideoWriter_fourcc(*"mp4v"), fps / max(1, args.stride), (w, h))
