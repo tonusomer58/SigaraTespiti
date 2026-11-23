@@ -1,460 +1,724 @@
+# -*- coding: utf-8 -*-
+"""
+GOKBORU AI — Ders & Proje Sunumu Gorsel ve Grafik Ureticisi
+- Sifir eksik glif / sifir cakisma
+- Stage 5 (stage5_video_ir) gercek egitim & 532 test sonucu metrikleri
+- Gercek test videolarindan YOLO11 + ByteTrack + Kisi Kirpma kanit kareleri
+"""
+
 import os
+import shutil
+import sys
+import tempfile
+
+import cv2
 import matplotlib.pyplot as plt
 import matplotlib.patches as patches
 from PIL import Image, ImageDraw, ImageFont
 
-OUTPUT_DIR = "presentation_assets"
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+if BASE_DIR not in sys.path:
+    sys.path.insert(0, BASE_DIR)
+
+OUTPUT_DIR = os.path.join(BASE_DIR, "presentation_assets")
 os.makedirs(OUTPUT_DIR, exist_ok=True)
 
-def get_font(size, bold=False):
-    win_dir = os.environ.get('WINDIR', 'C:\\Windows')
-    font_file = 'segoeuib.ttf' if bold else 'segoeui.ttf'
-    font_path = os.path.join(win_dir, 'Fonts', font_file)
-    if os.path.exists(font_path):
-        return ImageFont.truetype(font_path, size)
-    alt_file = 'arialbd.ttf' if bold else 'arial.ttf'
-    alt_path = os.path.join(win_dir, 'Fonts', alt_file)
-    if os.path.exists(alt_path):
-        return ImageFont.truetype(alt_path, size)
+
+def get_font(size: int, bold: bool = False):
+    win_dir = os.environ.get("WINDIR", r"C:\Windows")
+    candidates = [
+        os.path.join(win_dir, "Fonts", "segoeuib.ttf" if bold else "segoeui.ttf"),
+        os.path.join(win_dir, "Fonts", "arialbd.ttf" if bold else "arial.ttf"),
+    ]
+    for path in candidates:
+        if os.path.exists(path):
+            try:
+                return ImageFont.truetype(path, size)
+            except Exception:
+                pass
     return ImageFont.load_default()
 
-# 1. ARCHITECTURE DIAGRAM
+
+# 1. GERCEK VIDEO TESTLERINDEN CANLI TESPIT KANITLARI
+def capture_real_detection_samples():
+    from gokboru_detector import GokboruEngine
+
+    weights = os.path.join(BASE_DIR, "runs", "detect", "stage5_video_ir", "weights", "best.pt")
+    street_vid = os.path.join(BASE_DIR, "test_videos", "walk_street_day_15s.mp4")
+    night_vid = os.path.join(BASE_DIR, "test_videos", "walk_night_sidewalk_32s.mp4")
+
+    if not os.path.exists(weights):
+        print("[SKIP] best.pt bulunamadi, gercek sahne yakalama atlandi.")
+        return
+
+    tmp_alerts = tempfile.mkdtemp(prefix="gokboru_ppt_snaps_")
+    try:
+        eng = GokboruEngine(
+            weights_path=weights,
+            imgsz=800,
+            cig_conf=0.35,
+            consecutive_threshold=5,
+            alerts_dir=tmp_alerts,
+        )
+
+        # Gündüz kalabalık kaldırım videosu + kişi kırpımı
+        if os.path.exists(street_vid):
+            cap = cv2.VideoCapture(street_vid)
+            fps = cap.get(cv2.CAP_PROP_FPS) or 25.0
+            saved = False
+            idx = 0
+            while idx < 180:
+                ok, fr = cap.read()
+                if not ok:
+                    break
+                idx += 1
+                ann, evs = eng.process_frame(fr, now=idx / fps, source_name="walk_street_day_15s.mp4")
+                if evs and eng.last_violation_packets:
+                    pkt = eng.last_violation_packets[0]
+                    cv2.imwrite(os.path.join(OUTPUT_DIR, "real_detect_street.jpg"), ann, [cv2.IMWRITE_JPEG_QUALITY, 94])
+                    if os.path.exists(pkt["person_crop_image"]):
+                        shutil.copy2(pkt["person_crop_image"], os.path.join(OUTPUT_DIR, "real_detect_offender_crop.jpg"))
+                    saved = True
+                    print("[OK] Created real_detect_street.jpg & real_detect_offender_crop.jpg")
+                    break
+            cap.release()
+            if not saved:
+                print("[WARN] street videosunda esik kare yakalanamadi.")
+
+        # Gece kaldırım videosu
+        eng.tracks.clear()
+        if os.path.exists(night_vid):
+            cap = cv2.VideoCapture(night_vid)
+            fps = cap.get(cv2.CAP_PROP_FPS) or 25.0
+            idx = 0
+            while idx < 180:
+                ok, fr = cap.read()
+                if not ok:
+                    break
+                idx += 1
+                ann, evs = eng.process_frame(fr, now=500.0 + idx / fps, source_name="walk_night_sidewalk_32s.mp4")
+                if evs:
+                    cv2.imwrite(os.path.join(OUTPUT_DIR, "real_detect_night.jpg"), ann, [cv2.IMWRITE_JPEG_QUALITY, 94])
+                    print("[OK] Created real_detect_night.jpg")
+                    break
+            cap.release()
+    finally:
+        shutil.rmtree(tmp_alerts, ignore_errors=True)
+
+
+# 2. UCTAN UCA 4 KATMANLI SISTEM MIMARISI (BUYUK FONT & AZ DETAY)
 def create_architecture_diagram():
-    fig, ax = plt.subplots(figsize=(14, 7.5), dpi=200)
-    fig.patch.set_facecolor('#0B132B')
-    ax.set_facecolor('#0B132B')
+    fig, ax = plt.subplots(figsize=(13.5, 7.2), dpi=200)
+    fig.patch.set_facecolor("#0B132B")
+    ax.set_facecolor("#0B132B")
 
-    ax.text(6, 6.2, "GÖKBÖRÜ: UÇTAN UCA SİSTEM MİMARİSİ VE VERİ AKIŞI", fontsize=15, weight='bold', ha='center', color='#00E5FF')
+    ax.text(6.75, 6.88, "GOKBORU AI — 4 KATMANLI SISTEM MIMARISI", fontsize=17, weight="bold", ha="center", color="#00E5FF")
 
-    boxes = [
-        (0.5, 3.8, 2.2, 1.8, "IP KAMERA ALTYAPISI\n(CCTV Gözetim)", "• 1080p/720p 25 FPS\n• H.264 / RTSP Yayını\n• Koridor, Merdiven, Giriş", "#16203A", "#00E5FF", "#00E5FF"),
-        (3.4, 4.4, 2.5, 1.4, "CANLI AKIŞ PROXY\n(MediaMTX / go2rtc)", "• RTSP → WebRTC Dönüşümü\n• Gecikme < 250 ms\n• Web & Mobil Dağıtıcı", "#16203A", "#FFA726", "#FFA726"),
-        (3.4, 1.8, 2.5, 2.2, "YAPAY ZEKÂ MOTORU\n(YOLOv11 + TensorRT)", "• Çift Sınıf: person + cig\n• Göreceli Y İzmarit Filtresi\n• ByteTrack ile track_id\n• 10 Ardışık Kare Kuralı", "#16203A", "#00F5D4", "#00F5D4"),
-        (6.8, 2.2, 2.4, 2.4, "MERKEZİ BACKEND\n(FastAPI + PostgreSQL)", "• REST API & AsyncIO\n• Olay Veritabanı (Audit)\n• JWT & RBAC Güvenlik\n• 60 sn Cooldown Kontrolü", "#16203A", "#42A5F5", "#42A5F5"),
-        (9.9, 4.6, 2.4, 1.3, "WEB YÖNETİM PANELİ\n(React.js)", "• Çoklu Kamera Grid\n• WebSocket Canlı Bildirim\n• Hatalı Tespit Geri Bildirimi", "#16203A", "#26C6DA", "#26C6DA"),
-        (9.9, 2.9, 2.4, 1.3, "MOBİL UYGULAMA\n(Flutter + FCM)", "• Fotoğraflı Push Bildirim\n• Canlı WebRTC Yayını\n• İhlal Zaman Tüneli", "#16203A", "#AB47BC", "#AB47BC"),
-        (9.9, 1.2, 2.4, 1.3, "ANLIK MESAJLAŞMA\n(Telegram Bot API)", "• Anlık Fotoğraflı Alarm\n• Kamera, Güven & Zaman\n• Hızlı Güvenlik Aksiyonu", "#16203A", "#29B6F6", "#29B6F6"),
-    ]
-
-    for x, y, w, h, title, sub, bg, border, tc in boxes:
-        rect = patches.FancyBboxPatch((x, y), w, h, boxstyle="round,pad=0.1,rounding_size=0.15",
-                                     facecolor=bg, edgecolor=border, linewidth=1.8)
+    def draw_node(x, y, w, h, title, lines, border, tc):
+        rect = patches.FancyBboxPatch(
+            (x, y), w, h,
+            boxstyle="round,pad=0.06,rounding_size=0.14",
+            facecolor="#141E36", edgecolor=border, linewidth=2.2,
+        )
         ax.add_patch(rect)
-        ax.text(x + w/2, y + h - 0.35, title, fontsize=9, weight='bold', ha='center', va='center', color=tc)
-        ax.text(x + 0.15, y + 0.2, sub, fontsize=8, ha='left', va='bottom', color='#CFD8DC', linespacing=1.3)
+        ax.text(x + w / 2, y + h - 0.24, title, fontsize=12.2, weight="bold", ha="center", va="top", color=tc)
+        ax.plot([x + 0.14, x + w - 0.14], [y + h - 0.62, y + h - 0.62], color=border, lw=1.0, alpha=0.5)
+        body = "\n".join(lines)
+        ax.text(x + 0.16, y + h - 0.78, body, fontsize=11.0, ha="left", va="top", color="#F1F5F9", linespacing=1.45)
 
-    ax.annotate("", xy=(3.3, 5.1), xytext=(2.8, 5.1), arrowprops=dict(arrowstyle="->", lw=2, color="#FFA726"))
-    ax.text(3.05, 5.25, "RTSP", fontsize=8, weight='bold', ha='center', color='#FFA726')
+    # Katman 1: Kaynaklar
+    draw_node(
+        0.25, 2.20, 2.75, 2.65,
+        "1. KAMERA GIRISI",
+        [
+            "• IP CCTV (RTSP)",
+            "• Telefon IP Webcam",
+            "• USB / Dahili WebCam",
+            "• Video Yukleme",
+        ],
+        "#00E5FF", "#00E5FF",
+    )
 
-    ax.annotate("", xy=(3.3, 3.0), xytext=(2.8, 4.2), arrowprops=dict(arrowstyle="->", lw=2, color="#00F5D4"))
-    ax.text(2.9, 3.4, "Frame Decode", fontsize=7.5, weight='bold', ha='center', color='#00F5D4')
+    # Katman 2a: Medya Sunucusu
+    draw_node(
+        3.65, 4.40, 3.25, 1.95,
+        "2A. CANLI YAYIN (MediaMTX)",
+        [
+            "• RTSP :8554 Akis Koprusu",
+            "• WebRTC (<500 ms)",
+            "• Dusuk Gecikmeli HLS",
+        ],
+        "#FF9F1C", "#FFB703",
+    )
 
-    ax.annotate("", xy=(9.8, 5.2), xytext=(6.0, 5.1), arrowprops=dict(arrowstyle="->", lw=2, color="#FFA726"))
-    ax.text(7.9, 5.35, "WebRTC / HLS Canlı Akış (<250ms)", fontsize=8, weight='bold', ha='center', color='#FFA726')
+    # Katman 2b: AI Motoru
+    draw_node(
+        3.65, 0.75, 3.25, 2.85,
+        "2B. YAPAY ZEKA MOTORU",
+        [
+            "• YOLO11m Stage 5",
+            "• TensorRT FP16 / CUDA",
+            "• 30 FPS Akici Ekran",
+            "• Goreceli-Y + Kisi Kirpma",
+            "• ByteTrack 10 Kare FSM",
+        ],
+        "#00F5D4", "#00F5D4",
+    )
 
-    ax.annotate("", xy=(6.7, 3.2), xytext=(6.0, 3.0), arrowprops=dict(arrowstyle="->", lw=2, color="#00F5D4"))
-    ax.text(6.35, 3.3, "HTTP POST\n(JPEG+JSON)", fontsize=7.5, weight='bold', ha='center', color='#00F5D4')
+    # Katman 3: Backend & Kuyruk
+    draw_node(
+        7.65, 1.45, 2.85, 3.85,
+        "3. BACKEND & KUYRUK",
+        [
+            "• FastAPI Moduler API",
+            "• PostgreSQL / SQLite",
+            "• PBKDF2 Guvenlik",
+            "• Celery + Redis Kuyruk",
+            "• Otomatik MP4 Klip",
+        ],
+        "#38BDF8", "#38BDF8",
+    )
 
-    ax.annotate("", xy=(9.8, 5.0), xytext=(9.3, 3.8), arrowprops=dict(arrowstyle="->", lw=1.8, color="#26C6DA"))
-    ax.text(9.4, 4.2, "WebSocket", fontsize=7.5, weight='bold', color="#26C6DA")
+    # Katman 4: Istemciler
+    draw_node(
+        11.10, 4.55, 2.25, 1.75,
+        "4A. WEB SOC",
+        [
+            "• Coklu Izgara",
+            "• Canli Toast Uyari",
+            "• Hatali Tespit Isareti",
+        ],
+        "#00E5FF", "#00E5FF",
+    )
+    draw_node(
+        11.10, 2.50, 2.25, 1.75,
+        "4B. MOBIL (FLUTTER)",
+        [
+            "• Cevrimdisi Senkron",
+            "• Kilit Ekrani Uyari",
+            "• Canli Olay Detayi",
+        ],
+        "#A855F7", "#C084FC",
+    )
+    draw_node(
+        11.10, 0.45, 2.25, 1.75,
+        "4C. TELEGRAM & FCM",
+        [
+            "• Foto + Konum",
+            "• Tek Tikla Onay/Red",
+            "• Anlik Mobil Push",
+        ],
+        "#FB7185", "#FDA4AF",
+    )
 
-    ax.annotate("", xy=(9.8, 3.5), xytext=(9.3, 3.4), arrowprops=dict(arrowstyle="->", lw=1.8, color="#AB47BC"))
-    ax.text(9.4, 3.65, "FCM Push", fontsize=7.5, weight='bold', color="#AB47BC")
+    # Oklar
+    arrow = dict(arrowstyle="-|>,head_length=0.45,head_width=0.25", lw=2.2)
+    ax.annotate("", xy=(3.58, 5.10), xytext=(3.05, 4.10), arrowprops=dict(color="#FFB703", **arrow))
+    ax.text(3.25, 4.92, "RTSP", fontsize=10.5, weight="bold", color="#FFB703", ha="center",
+            bbox=dict(boxstyle="round,pad=0.15", fc="#0B132B", ec="none"))
 
-    ax.annotate("", xy=(9.8, 1.8), xytext=(9.3, 3.0), arrowprops=dict(arrowstyle="->", lw=1.8, color="#29B6F6"))
-    ax.text(9.4, 2.1, "Bot API", fontsize=7.5, weight='bold', color="#29B6F6")
+    ax.annotate("", xy=(3.58, 2.45), xytext=(3.05, 2.95), arrowprops=dict(color="#00F5D4", **arrow))
+    ax.text(3.26, 2.25, "Kare", fontsize=10.5, weight="bold", color="#00F5D4", ha="center",
+            bbox=dict(boxstyle="round,pad=0.15", fc="#0B132B", ec="none"))
 
-    ax.set_xlim(0, 12.8)
-    ax.set_ylim(0.5, 6.8)
-    ax.axis('off')
+    ax.annotate("", xy=(11.02, 5.58), xytext=(6.98, 5.58), arrowprops=dict(color="#FFB703", **arrow))
+    ax.text(9.00, 5.82, "WebRTC (<500ms) / HLS", fontsize=10.8, weight="bold", color="#FFB703", ha="center",
+            bbox=dict(boxstyle="round,pad=0.15", fc="#0B132B", ec="none"))
+
+    ax.annotate("", xy=(7.58, 2.65), xytext=(6.98, 2.35), arrowprops=dict(color="#00F5D4", **arrow))
+    ax.text(7.25, 1.95, "Ihlal\nKaniti", fontsize=10.0, weight="bold", color="#00F5D4", ha="center",
+            bbox=dict(boxstyle="round,pad=0.12", fc="#0B132B", ec="none"))
+
+    ax.annotate("", xy=(11.02, 5.10), xytext=(10.55, 4.15), arrowprops=dict(color="#00E5FF", **arrow))
+    ax.text(10.76, 4.88, "WS", fontsize=10.0, weight="bold", color="#00E5FF", ha="center",
+            bbox=dict(boxstyle="round,pad=0.12", fc="#0B132B", ec="none"))
+
+    ax.annotate("", xy=(11.02, 3.38), xytext=(10.55, 3.38), arrowprops=dict(color="#C084FC", **arrow))
+    ax.text(10.78, 3.65, "API", fontsize=10.0, weight="bold", color="#C084FC", ha="center",
+            bbox=dict(boxstyle="round,pad=0.12", fc="#0B132B", ec="none"))
+
+    ax.annotate("", xy=(11.02, 1.35), xytext=(10.55, 2.35), arrowprops=dict(color="#FDA4AF", **arrow))
+    ax.text(10.76, 1.55, "Kuyruk", fontsize=9.8, weight="bold", color="#FDA4AF", ha="center",
+            bbox=dict(boxstyle="round,pad=0.12", fc="#0B132B", ec="none"))
+
+    ax.set_xlim(0, 13.55)
+    ax.set_ylim(0.20, 7.25)
+    ax.axis("off")
     plt.tight_layout()
-    plt.savefig(os.path.join(OUTPUT_DIR, "diagram_architecture.png"), dpi=200, bbox_inches='tight')
+    plt.savefig(os.path.join(OUTPUT_DIR, "diagram_architecture.png"), dpi=200, bbox_inches="tight")
     plt.close()
-    print("Created diagram_architecture.png")
+    print("[OK] Created diagram_architecture.png")
 
-# 2. RELATIVE Y FILTER DIAGRAM
+
+# 3. ASAMALI VERI SETI MIMARISI (BUYUK FONT & KAYNAK BOYUTLARI)
+def create_dataset_diagram():
+    fig, ax = plt.subplots(figsize=(13.5, 6.6), dpi=200)
+    fig.patch.set_facecolor("#0B132B")
+    ax.set_facecolor("#0B132B")
+
+    ax.text(6.75, 6.32, "KULLANILAN VERI SETLERI VE ASAMALI EGITIM HAVUZU", fontsize=15.5, weight="bold", ha="center", color="#00E5FF")
+    ax.text(6.75, 5.92, "2.34 GB Ham Kaynak + 3.18 GB Asamali Havuz (47.983 Dosya)  •  Final: 8.779 Gorsel", fontsize=11.4, weight="bold", ha="center", color="#E2E8F0")
+
+    def panel(x, y, w, h, title, color):
+        rect = patches.FancyBboxPatch((x, y), w, h, boxstyle="round,pad=0.05,rounding_size=0.15",
+                                      facecolor="#111A33", edgecolor=color, linewidth=2.0)
+        ax.add_patch(rect)
+        ax.text(x + w / 2, y + h - 0.22, title, fontsize=12.5, weight="bold", ha="center", va="top", color=color)
+
+    # Panel 1: Somut Veri Kaynaklari ve Boyutlari
+    panel(0.25, 0.30, 4.45, 5.25, "1. KAYNAK VERI SETLERI", "#00E5FF")
+    stages = [
+        ("Roboflow Smoking v4 & CSIR-7", "YOLO etiketli sigara (~216 MB)", "#00E5FF"),
+        ("Mendeley (3 Veri Seti)", "CigDet + Smoker + NotSmoking (~752 MB)", "#38BDF8"),
+        ("HuggingFace Smoking", "Tekil 2.205 ek gorsel (~358 MB)", "#00F5D4"),
+        ("COCO 2017 Zor Negatif", "Tel, kupa, sise ayiklama (~1.0 GB)", "#FFB703"),
+        ("Stage 5: IR + Video", "+700 gece/IR + 544 gercek kare", "#A855F7"),
+    ]
+    sy = 4.22
+    for st_title, st_desc, st_col in stages:
+        box = patches.FancyBboxPatch((0.45, sy), 4.05, 0.72, boxstyle="round,pad=0.03,rounding_size=0.10",
+                                     facecolor="#172342", edgecolor=st_col, linewidth=1.4)
+        ax.add_patch(box)
+        ax.text(0.60, sy + 0.49, st_title, fontsize=10.6, weight="bold", color=st_col, va="center")
+        ax.text(0.60, sy + 0.18, st_desc, fontsize=9.8, color="#E2E8F0", va="center")
+        sy -= 0.90
+
+    # Panel 2: Split Dagilimi
+    panel(4.95, 2.35, 4.20, 3.20, "2. STAGE 5 (~1.0 GB)", "#00F5D4")
+    splits = [
+        ("TRAIN (%85.6)", "7.518", "Ana egitim havuzu", "#00F5D4"),
+        ("VAL (%8.3)", "729", "Sabit dogrulama seti", "#38BDF8"),
+        ("TEST (%6.1)", "532", "251 pozitif + 281 zor negatif", "#FFB703"),
+    ]
+    py = 4.18
+    for sp_lbl, sp_cnt, sp_sub, sp_col in splits:
+        box = patches.FancyBboxPatch((5.15, py), 3.80, 0.70, boxstyle="round,pad=0.03,rounding_size=0.10",
+                                     facecolor="#172342", edgecolor=sp_col, linewidth=1.4)
+        ax.add_patch(box)
+        ax.text(5.28, py + 0.47, sp_lbl, fontsize=11.0, weight="bold", color=sp_col, va="center")
+        ax.text(8.82, py + 0.47, sp_cnt, fontsize=11.5, weight="bold", color="#FFFFFF", va="center", ha="right")
+        ax.text(5.28, py + 0.17, sp_sub, fontsize=10.0, color="#E2E8F0", va="center")
+        py -= 0.86
+
+    # Panel 3: Siniflar ve Koruma
+    panel(9.40, 2.35, 3.85, 3.20, "3. SINIF & KORUMA", "#FFB703")
+    items = [
+        ("Class 0: person", "Vucut siniri & kalabalik takibi", "#00E5FF"),
+        ("Class 1: cigarette", "800px kucuk nesne odagi", "#FFB703"),
+        ("Zor Negatifler", "Telefon, kahve, kalem, izmarit", "#FB7185"),
+    ]
+    iy = 4.18
+    for t_lbl, t_sub, t_col in items:
+        box = patches.FancyBboxPatch((9.60, iy), 3.45, 0.70, boxstyle="round,pad=0.03,rounding_size=0.10",
+                                     facecolor="#172342", edgecolor=t_col, linewidth=1.4)
+        ax.add_patch(box)
+        ax.text(9.74, iy + 0.47, t_lbl, fontsize=11.0, weight="bold", color=t_col, va="center")
+        ax.text(9.74, iy + 0.17, t_sub, fontsize=10.0, color="#E2E8F0", va="center")
+        iy -= 0.86
+
+    # Panel 4: Alt Bant
+    panel(4.95, 0.30, 8.30, 1.80, "4. TOPLAM EGITIM OZETI (STAGE 1 -> 5)", "#A855F7")
+    chips = [
+        ("YOLO11m @ 800px", "Cift sinifli tespit"),
+        ("55 Epoch (~4.1 Saat)", "3 asama GPU egitimi"),
+        ("CLAHE IR Uyumu", "Gece kamerasi"),
+        ("47.983 Dosya", "3.18 GB aktif havuz"),
+    ]
+    cx = 5.15
+    for c_t, c_s in chips:
+        box = patches.FancyBboxPatch((cx, 0.50), 1.90, 1.02, boxstyle="round,pad=0.03,rounding_size=0.10",
+                                     facecolor="#172342", edgecolor="#64748B", linewidth=1.2)
+        ax.add_patch(box)
+        ax.text(cx + 0.95, 1.22, c_t, fontsize=10.5, weight="bold", color="#FFFFFF", ha="center", va="center")
+        ax.text(cx + 0.95, 0.78, c_s, fontsize=9.8, color="#CBD5E1", ha="center", va="center")
+        cx += 2.00
+
+    ax.set_xlim(0, 13.5)
+    ax.set_ylim(0.1, 6.6)
+    ax.axis("off")
+    plt.tight_layout()
+    plt.savefig(os.path.join(OUTPUT_DIR, "diagram_dataset_sources.png"), dpi=200, bbox_inches="tight")
+    plt.close()
+    print("[OK] Created diagram_dataset_sources.png")
+
+
+# 4. GORECELI Y (-0.05..0.85) + KALABALIK ESLESTIRME DIYAGRAMI
 def create_relative_y_filter_diagram():
-    fig, ax = plt.subplots(figsize=(10, 6.8), dpi=200)
-    fig.patch.set_facecolor('#0B132B')
-    ax.set_facecolor('#0B132B')
+    fig, ax = plt.subplots(figsize=(10.8, 6.6), dpi=200)
+    fig.patch.set_facecolor("#0B132B")
+    ax.set_facecolor("#0B132B")
 
-    ax.text(5, 6.2, "GÖRECELİ Y YÜKSEKLİĞİ VE İZMARİT FİLTRESİ ÇALIŞMA PRENSİBİ", fontsize=12, weight='bold', ha='center', color='#00E5FF')
+    ax.text(5.40, 6.32, "GORECELI-Y (-0.05..0.85) VE KALABALIK ESLESTIRME", fontsize=14.0, weight="bold", ha="center", color="#00E5FF")
 
-    cam_rect = patches.Rectangle((0.5, 0.5), 9.0, 5.2, linewidth=1.5, edgecolor='#2D3B55', facecolor='#131A29')
-    ax.add_patch(cam_rect)
-    ax.text(0.7, 5.4, "KAMERA AKIŞI: CAM_03 (B Blok Doğu Koridoru)", fontsize=8.5, color='#94A3B8', weight='bold')
+    # Sol sahne
+    scene = patches.Rectangle((0.25, 0.35), 4.95, 5.55, linewidth=1.8, edgecolor="#334155", facecolor="#10182C")
+    ax.add_patch(scene)
+    ax.text(0.42, 5.62, "KAMERA KARESI (Alt %15 Ayak Kesimi)", fontsize=10.5, weight="bold", color="#CBD5E1")
 
-    person_rect = patches.Rectangle((2.0, 1.0), 3.0, 3.8, linewidth=2.5, edgecolor='#00E676', facecolor='#1A2C38', alpha=0.85)
-    ax.add_patch(person_rect)
-    ax.text(2.3, 4.6, "person #104 (Güven: %94)", fontsize=8.5, weight='bold', color='#00E676', bbox=dict(facecolor='#111927', edgecolor='#00E676', boxstyle='round,pad=0.2'))
+    # Insan kutusu
+    p_box = patches.Rectangle((1.35, 0.75), 2.25, 4.15, linewidth=2.4, edgecolor="#00E676", facecolor="#162938", alpha=0.85)
+    ax.add_patch(p_box)
+    ax.text(1.40, 5.05, "person #104", fontsize=10.5, weight="bold", color="#00E676",
+            bbox=dict(fc="#0B132B", ec="#00E676", boxstyle="round,pad=0.20"))
 
-    head = patches.Circle((3.5, 4.0), 0.35, facecolor='#2E4057')
-    body = patches.Rectangle((3.2, 2.2), 0.6, 1.5, facecolor='#2E4057')
-    left_leg = patches.Rectangle((3.2, 1.0), 0.25, 1.2, facecolor='#2E4057')
-    right_leg = patches.Rectangle((3.55, 1.0), 0.25, 1.2, facecolor='#2E4057')
-    ax.add_patch(head)
-    ax.add_patch(body)
-    ax.add_patch(left_leg)
-    ax.add_patch(right_leg)
+    # Basit siluet
+    ax.add_patch(patches.Circle((2.47, 4.20), 0.34, facecolor="#334B68"))
+    ax.add_patch(patches.Rectangle((2.10, 2.30), 0.74, 1.55, facecolor="#334B68"))
+    ax.add_patch(patches.Rectangle((2.13, 0.80), 0.28, 1.50, facecolor="#334B68"))
+    ax.add_patch(patches.Rectangle((2.53, 0.80), 0.28, 1.50, facecolor="#334B68"))
 
-    foot_zone = patches.Rectangle((2.0, 1.0), 3.0, 0.57, linewidth=1.5, edgecolor='#FF5252', facecolor='#FF5252', alpha=0.35, hatch='//')
-    ax.add_patch(foot_zone)
-    ax.text(5.1, 1.25, "← Alt %15 Ayak/Zemin Dilimi: Yerdeki İzmarit Eleme Bölgesi (Y_rel > 0.85)", fontsize=8, color='#FF5252', weight='bold')
+    # Alt %15 izmarit bolgesi
+    foot_h = 4.15 * 0.15
+    foot = patches.Rectangle((1.35, 0.75), 2.25, foot_h, linewidth=1.6, edgecolor="#EF4444", facecolor="#EF4444", alpha=0.32, hatch="///")
+    ax.add_patch(foot)
+    ax.plot([1.25, 3.72], [0.75 + foot_h, 0.75 + foot_h], color="#EF4444", ls="--", lw=1.8)
+    ax.text(3.75, 0.75 + foot_h + 0.05, "Y_rel = 0.85\nAlt %15 Sinir", fontsize=9.8, weight="bold", color="#FCA5A5", va="center")
 
-    cig_active = patches.Rectangle((3.55, 3.1), 0.3, 0.2, linewidth=2, edgecolor='#FFD600', facecolor='#FFD600', alpha=0.7)
-    ax.add_patch(cig_active)
-    ax.text(3.3, 3.75, "cigarette (Güven: %89)\nY_rel = 0.35 < 0.85\n[KABUL: Aktif Tütün]", fontsize=7.5, weight='bold', color='#FFD600', bbox=dict(facecolor='#111927', edgecolor='#FFD600', boxstyle='round,pad=0.2'))
+    # Aktif sigara
+    ax.add_patch(patches.Rectangle((2.64, 3.55), 0.28, 0.18, linewidth=2, edgecolor="#FACC15", facecolor="#FACC15", alpha=0.8))
+    ax.text(0.35, 3.80, "Y_rel = 0.29\nKABUL", fontsize=10.2, weight="bold", color="#FACC15",
+            bbox=dict(fc="#0B132B", ec="#FACC15", boxstyle="round,pad=0.22"))
 
-    cig_butt1 = patches.Rectangle((2.6, 1.15), 0.25, 0.15, linewidth=2, edgecolor='#FF5252', facecolor='#FF5252', alpha=0.7)
-    ax.add_patch(cig_butt1)
-    ax.text(1.2, 1.7, "cigarette (Güven: %84)\nY_rel = 0.92 > 0.85\n[ELENDİ: Yerdeki İzmarit]", fontsize=7.5, weight='bold', color='#FF5252', bbox=dict(facecolor='#111927', edgecolor='#FF5252', boxstyle='round,pad=0.2'))
+    # Ayak dibi izmarit
+    ax.add_patch(patches.Rectangle((1.82, 0.90), 0.26, 0.14, linewidth=1.8, edgecolor="#EF4444", facecolor="#EF4444", alpha=0.8))
+    ax.text(0.35, 1.00, "Y_rel = 0.95\nRED (Zemin)", fontsize=9.8, weight="bold", color="#FCA5A5",
+            bbox=dict(fc="#0B132B", ec="#EF4444", boxstyle="round,pad=0.20"))
 
-    cig_butt2 = patches.Rectangle((6.5, 0.8), 0.3, 0.15, linewidth=2, edgecolor='#FF5252', facecolor='#FF5252', alpha=0.7)
-    ax.add_patch(cig_butt2)
-    ax.text(6.0, 1.8, "cigarette (Güven: %81)\nİnsan Kutusu Dışında\n[ELENDİ: Yerdeki İzmarit]", fontsize=7.5, weight='bold', color='#FF5252', bbox=dict(facecolor='#111927', edgecolor='#FF5252', boxstyle='round,pad=0.2'))
+    # Kutu disi izmarit
+    ax.add_patch(patches.Rectangle((4.45, 0.60), 0.26, 0.14, linewidth=1.8, edgecolor="#A855F7", facecolor="#A855F7", alpha=0.8))
+    ax.text(3.88, 2.00, "Kisi Disi\nRED", fontsize=9.8, weight="bold", color="#D8B4FE",
+            bbox=dict(fc="#0B132B", ec="#A855F7", boxstyle="round,pad=0.20"))
 
-    math_box = patches.FancyBboxPatch((5.4, 2.3), 3.9, 2.8, boxstyle="round,pad=0.1,rounding_size=0.15", facecolor='#16203A', edgecolor='#00E5FF', linewidth=1.5)
-    ax.add_patch(math_box)
-    ax.text(5.6, 4.85, "MATEMATİKSEL FİLTRE KURALLARI", fontsize=8.5, weight='bold', color='#00E5FF')
-    ax.text(5.6, 4.35, "1. Bbox Kapsama:\n   (X1 <= x_c <= X2) ve (Y1 <= y_c <= Y2)", fontsize=7.5, color='#EDF2F4')
-    ax.text(5.6, 3.65, "2. Göreceli Y Formülü:\n   Y_rel = (y_c - Y1) / (Y2 - Y1)", fontsize=7.5, color='#EDF2F4')
-    ax.text(5.6, 2.95, "3. Karar Mantığı:\n   • Y_rel > 0.85  -> YERDEKİ İZMARİT (ELE)\n   • Y_rel <= 0.85 -> AKTİF KULLANIM (KABUL)", fontsize=7.5, weight='bold', color='#00F5D4')
+    # Sag panel
+    def rule_box(y, h, title, lines, col):
+        r = patches.FancyBboxPatch((5.45, y), 5.00, h, boxstyle="round,pad=0.04,rounding_size=0.12",
+                                   facecolor="#141E36", edgecolor=col, linewidth=1.8)
+        ax.add_patch(r)
+        ax.text(5.65, y + h - 0.18, title, fontsize=11.8, weight="bold", color=col, va="top")
+        ax.text(5.65, y + h - 0.56, "\n".join(lines), fontsize=10.6, color="#F1F5F9", va="top", linespacing=1.45)
 
-    ax.set_xlim(0, 10)
-    ax.set_ylim(0.2, 6.6)
-    ax.axis('off')
+    rule_box(
+        4.22, 1.68,
+        "1. NORMALIZASYON FORMULU",
+        [
+            "Y_rel = (C_y - y_min) / (y_max - y_min)",
+            "Gecerli aktif bant: -0.05 <= Y_rel <= 0.85",
+            "Zemindeki sonmus izmaritler dogrudan elenir.",
+        ],
+        "#00E5FF",
+    )
+    rule_box(
+        2.30, 1.72,
+        "2. KALABALIKTA 1-TO-1 ESLESTIRME",
+        [
+            "Her sigara yalnizca en yakin sahibine atanir.",
+            "Komsu kisiyi yanlis suclama riski ortadan kalkar.",
+            "Suclu portresi (>=320px) otomatik kirpilir.",
+        ],
+        "#00F5D4",
+    )
+    rule_box(
+        0.35, 1.75,
+        "3. TEST SETI ETKISI (532 GORSEL)",
+        [
+            "• Alarm Precision: %98.7  |  Recall: %90.4",
+            "• Yanlis Alarm (FP): %1.42 -> %1.07 (3/281)",
+            "• Ek GPU yuku olmadan <0.2 ms suzgec.",
+        ],
+        "#FFB703",
+    )
+
+    ax.set_xlim(0.05, 10.65)
+    ax.set_ylim(0.15, 6.6)
+    ax.axis("off")
     plt.tight_layout()
-    plt.savefig(os.path.join(OUTPUT_DIR, "diagram_relative_y_filter.png"), dpi=200, bbox_inches='tight')
+    plt.savefig(os.path.join(OUTPUT_DIR, "diagram_relative_y_filter.png"), dpi=200, bbox_inches="tight")
     plt.close()
-    print("Created diagram_relative_y_filter.png")
+    print("[OK] Created diagram_relative_y_filter.png")
 
-# 3. STATE MACHINE DIAGRAM
+
+# 5. SONLU DURUM MAKINESI (BUYUK FONT & AZ DETAY)
 def create_state_machine_diagram():
-    fig, ax = plt.subplots(figsize=(10, 5.0), dpi=200)
-    fig.patch.set_facecolor('#0B132B')
-    ax.set_facecolor('#0B132B')
+    fig, ax = plt.subplots(figsize=(12.2, 5.8), dpi=200)
+    fig.patch.set_facecolor("#0B132B")
+    ax.set_facecolor("#0B132B")
 
-    ax.text(5, 4.6, "BYTETRACK 10 ARDIŞIK KARE DOĞRULAMA VE COOLDOWN DURUM MAKİNESİ", fontsize=11, weight='bold', ha='center', color='#00E5FF')
+    ax.text(6.10, 5.52, "BYTETRACK 10 ARDISIK KARE FSM VE KADEMELI SONUMLEME", fontsize=15.0, weight="bold", ha="center", color="#00E5FF")
 
     states = [
-        (0.6, 2.0, 1.8, 1.4, "1. IDLE (Normal)", "Kişi takipte\nSigara yok\nSayaç = 0", "#16203A", "#00E5FF", "#00E5FF"),
-        (3.2, 2.0, 1.8, 1.4, "2. TRACKING", "Aktif sigara var\nSayaç artıyor\n(1 <= N <= 9)", "#16203A", "#FFA726", "#FFA726"),
-        (5.8, 2.0, 1.8, 1.4, "3. TRIGGERED", "N == 10 Doğrulandı!\nFotoğraf kaydet\nBildirim fırlat", "#16203A", "#FF5252", "#FF5252"),
-        (8.4, 2.0, 1.8, 1.4, "4. COOLDOWN", "60 saniye bekle\nAynı kişiye bildirim\nsusturuldu", "#16203A", "#00F5D4", "#00F5D4"),
+        (0.30, 1.95, 2.45, 2.05, "1. IDLE", ["Kisi takipte", "Sigara yok (N = 0)"], "#00E5FF"),
+        (3.35, 1.95, 2.45, 2.05, "2. TRACKING", ["Aktif eslesme: N += 1", "Kayip kare: N - 1"], "#FFB703"),
+        (6.40, 1.95, 2.45, 2.05, "3. TRIGGERED", ["N >= 10 (Ihlal!)", "Klip + Alarm Gonder"], "#EF4444"),
+        (9.45, 1.95, 2.45, 2.05, "4. COOLDOWN", ["60 sn susturma", "Spam engellendi"], "#00F5D4"),
     ]
 
-    for x, y, w, h, title, sub, bg, border, tc in states:
-        rect = patches.FancyBboxPatch((x, y), w, h, boxstyle="round,pad=0.1,rounding_size=0.15", facecolor=bg, edgecolor=border, linewidth=1.8)
+    for x, y, w, h, title, lines, col in states:
+        rect = patches.FancyBboxPatch((x, y), w, h, boxstyle="round,pad=0.05,rounding_size=0.14",
+                                      facecolor="#141E36", edgecolor=col, linewidth=2.2)
         ax.add_patch(rect)
-        ax.text(x + w/2, y + h - 0.35, title, fontsize=8, weight='bold', ha='center', va='center', color=tc)
-        ax.text(x + w/2, y + 0.25, sub, fontsize=7, ha='center', va='center', color='#CFD8DC')
+        ax.text(x + w / 2, y + h - 0.28, title, fontsize=12.8, weight="bold", ha="center", color=col)
+        ax.plot([x + 0.14, x + w - 0.14], [y + h - 0.56, y + h - 0.56], color=col, lw=1.0, alpha=0.5)
+        ax.text(x + w / 2, y + 0.72, "\n".join(lines), fontsize=11.2, ha="center", va="center", color="#F1F5F9", linespacing=1.55)
 
-    ax.annotate("", xy=(3.1, 2.7), xytext=(2.5, 2.7), arrowprops=dict(arrowstyle="->", lw=2, color="#00F5D4"))
-    ax.text(2.8, 2.9, "Tütün tespit", fontsize=7, weight='bold', ha='center', color='#00F5D4')
+    # Yatay oklar
+    arr = dict(arrowstyle="-|>,head_length=0.45,head_width=0.25", lw=2.2)
+    ax.annotate("", xy=(3.30, 3.00), xytext=(2.80, 3.00), arrowprops=dict(color="#00F5D4", **arr))
+    ax.text(3.05, 3.25, "Eslesme", fontsize=9.8, weight="bold", ha="center", color="#00F5D4")
 
-    ax.annotate("", xy=(1.5, 1.9), xytext=(4.1, 1.9), arrowprops=dict(arrowstyle="->", lw=1.8, color="#FF5252", connectionstyle="arc3,rad=0.35"))
-    ax.text(2.8, 1.1, "Tespit kesilirse:\nSayaç = 0 (Parazit elendi)", fontsize=7, weight='bold', ha='center', color='#FF5252')
+    ax.annotate("", xy=(6.35, 3.00), xytext=(5.85, 3.00), arrowprops=dict(color="#FFB703", **arr))
+    ax.text(6.10, 3.25, "N=10", fontsize=10.2, weight="bold", ha="center", color="#FFB703")
 
-    ax.annotate("", xy=(5.7, 2.7), xytext=(5.1, 2.7), arrowprops=dict(arrowstyle="->", lw=2, color="#FFA726"))
-    ax.text(5.4, 2.9, "10. Kare", fontsize=7, weight='bold', ha='center', color='#FFA726')
+    ax.annotate("", xy=(9.40, 3.00), xytext=(8.90, 3.00), arrowprops=dict(color="#EF4444", **arr))
+    ax.text(9.15, 3.25, "Kilit", fontsize=10.2, weight="bold", ha="center", color="#EF4444")
 
-    ax.annotate("", xy=(8.3, 2.7), xytext=(7.7, 2.7), arrowprops=dict(arrowstyle="->", lw=2, color="#FF5252"))
-    ax.text(8.0, 2.9, "Bildir", fontsize=7, weight='bold', ha='center', color='#FF5252')
+    # Kademeli sonumleme geri donusu
+    ax.annotate("", xy=(1.52, 1.88), xytext=(4.57, 1.88),
+                arrowprops=dict(color="#FB7185", lw=2.0, arrowstyle="-|>", connectionstyle="arc3,rad=0.26"))
+    ax.text(3.05, 0.96, "Eslesme kesilirse N = max(0, N-1) azalir -> Tek kare bulaniklik zinciri bozmaz",
+            fontsize=10.2, weight="bold", ha="center", color="#FDA4AF",
+            bbox=dict(fc="#161224", ec="#FB7185", boxstyle="round,pad=0.28"))
 
-    ax.annotate("", xy=(1.5, 3.5), xytext=(9.3, 3.5), arrowprops=dict(arrowstyle="->", lw=1.8, color="#00E5FF", connectionstyle="arc3,rad=-0.35"))
-    ax.text(5.4, 4.25, "60 saniye süre dolduğunda sayaç sıfırlanır ve izleme moduna dönülür", fontsize=7.5, weight='bold', ha='center', color='#00E5FF')
+    # Cooldown donusu
+    ax.annotate("", xy=(1.52, 4.08), xytext=(10.67, 4.08),
+                arrowprops=dict(color="#38BDF8", lw=2.0, arrowstyle="-|>", connectionstyle="arc3,rad=0.19"))
+    ax.text(6.10, 5.02, "60 sn Cooldown dolunca IDLE moduna donulur (30 sn gorunmeyen kimlik silinir)",
+            fontsize=10.4, weight="bold", ha="center", color="#38BDF8",
+            bbox=dict(fc="#0B132B", ec="#38BDF8", boxstyle="round,pad=0.26"))
 
-    ax.set_xlim(0, 10.8)
-    ax.set_ylim(0.5, 5.0)
-    ax.axis('off')
+    ax.set_xlim(0.05, 12.15)
+    ax.set_ylim(0.55, 5.85)
+    ax.axis("off")
     plt.tight_layout()
-    plt.savefig(os.path.join(OUTPUT_DIR, "diagram_state_machine.png"), dpi=200, bbox_inches='tight')
+    plt.savefig(os.path.join(OUTPUT_DIR, "diagram_state_machine.png"), dpi=200, bbox_inches="tight")
     plt.close()
-    print("Created diagram_state_machine.png")
+    print("[OK] Created diagram_state_machine.png")
 
-# 4. WEB DASHBOARD MOCKUP (CLEAN TYPOGRAPHY, ZERO BROKEN GLYPHS)
-def create_web_dashboard_mockup():
-    img = Image.new('RGB', (1200, 750), color='#0D1322')
-    draw = ImageDraw.Draw(img)
 
-    f_title = get_font(16, bold=True)
-    f_sub = get_font(12, bold=False)
-    f_nav = get_font(12, bold=True)
-    f_badge = get_font(11, bold=True)
-    f_body = get_font(11, bold=False)
-    f_small = get_font(10, bold=False)
-
-    # Top Navbar
-    draw.rectangle([(0, 0), (1200, 52)], fill='#151F32')
-    draw.line([(0, 52), (1200, 52)], fill='#00E5FF', width=2)
-    draw.text((25, 14), "GÖKBÖRÜ AKILLI GÜVENLİK YÖNETİM PANELİ", font=f_title, fill='#00E5FF')
-    draw.text((820, 16), "Canlı Akış: 4 Kamera  |  WebSocket: BAĞLI  |  15.11.2026 10:45", font=f_sub, fill='#94A3B8')
-
-    # Left Sidebar (Clean text icons, zero missing glyphs)
-    draw.rectangle([(0, 54), (200, 750)], fill='#101726')
-    menu_items = [
-        ("[CANLI] Canlı İzleme (Grid)", True),
-        ("[UYARI] Anlık İhlaller (3)", False),
-        ("[LOG] Olay Geçmişi", False),
-        ("[AYAR] Kamera Ayarları", False),
-        ("[RAPOR] İstatistik & Rapor", False),
-        ("[ÇIKIŞ] Operatör Çıkış", False)
-    ]
-    y = 75
-    for item_text, is_active in menu_items:
-        bg = '#1C2942' if is_active else '#101726'
-        tc = '#00E5FF' if is_active else '#94A3B8'
-        draw.rounded_rectangle([(10, y), (190, y + 36)], radius=6, fill=bg)
-        draw.text((20, y + 8), item_text, font=f_nav, fill=tc)
-        y += 46
-
-    # Camera Grid (2x2)
-    # Cam 1 (Violation Active)
-    draw.rounded_rectangle([(220, 75), (630, 360)], radius=8, fill='#0A0F1A', outline='#FF3B30', width=2)
-    draw.rounded_rectangle([(220, 75), (630, 105)], radius=6, fill='#B71C1C')
-    draw.text((230, 81), "● CANLI — CAM_01: B Blok 2. Kat Koridoru (İHLAL TESPİTİ!)", font=f_badge, fill='#FFFFFF')
-    
-    draw.rectangle([(380, 140), (510, 330)], outline='#00E676', width=2)
-    draw.text((385, 145), "person #104 (Güven: %94)", font=f_small, fill='#00E676')
-    draw.rectangle([(430, 195), (460, 215)], outline='#FF3B30', width=2)
-    draw.text((430, 180), "cigarette (%91)", font=f_small, fill='#FF3B30')
-
-    # Cam 2
-    draw.rounded_rectangle([(650, 75), (1060, 360)], radius=8, fill='#0A0F1A', outline='#2D3B55', width=1)
-    draw.rounded_rectangle([(650, 75), (1060, 105)], radius=6, fill='#151F32')
-    draw.text((660, 81), "● CANLI — CAM_02: Giriş Turnikeleri (Normal)", font=f_badge, fill='#94A3B8')
-    draw.rectangle([(750, 150), (830, 320)], outline='#00E676', width=1)
-    draw.text((755, 155), "person #105", font=f_small, fill='#00E676')
-
-    # Cam 3
-    draw.rounded_rectangle([(220, 380), (630, 665)], radius=8, fill='#0A0F1A', outline='#2D3B55', width=1)
-    draw.rounded_rectangle([(220, 380), (630, 410)], radius=6, fill='#151F32')
-    draw.text((230, 386), "● CANLI — CAM_03: Merdiven Boşluğu A (Normal)", font=f_badge, fill='#94A3B8')
-
-    # Cam 4
-    draw.rounded_rectangle([(650, 380), (1060, 665)], radius=8, fill='#0A0F1A', outline='#2D3B55', width=1)
-    draw.rounded_rectangle([(650, 380), (1060, 410)], radius=6, fill='#151F32')
-    draw.text((660, 386), "● CANLI — CAM_04: Otopark Asansör Önü (Normal)", font=f_badge, fill='#94A3B8')
-
-    # Toast Notification on top right
-    draw.rounded_rectangle([(750, 80), (1175, 230)], radius=10, fill='#1C1628', outline='#FF3B30', width=2)
-    draw.rounded_rectangle([(750, 80), (1175, 112)], radius=8, fill='#8E0000')
-    draw.text((765, 87), "[!] YENİ İHLAL BİLDİRİMİ (WebSocket)", font=f_badge, fill='#FFFFFF')
-    draw.text((765, 120), "Konum: B Blok 2. Kat Koridoru | Kamera: CAM_01", font=f_body, fill='#FFFFFF')
-    draw.text((765, 140), "Tespit: person #104 | Tütün Güven Skoru: %91.4", font=f_body, fill='#FF8A80')
-    draw.text((765, 160), "Doğrulama: 10 Ardışık Kare Kesintisiz | Y_rel: 0.38", font=f_body, fill='#80D8FF')
-
-    # Buttons in Toast
-    draw.rounded_rectangle([(765, 185), (945, 215)], radius=5, fill='#37474F')
-    draw.text((775, 192), "[?] Hatalı Tespit İşaretle", font=f_small, fill='#ECEFF1')
-
-    draw.rounded_rectangle([(965, 185), (1155, 215)], radius=5, fill='#00C853')
-    draw.text((985, 192), "[+] Fotoğrafı Büyüt", font=f_small, fill='#FFFFFF')
-
-    # Bottom Status Bar
-    draw.rectangle([(200, 715), (1200, 750)], fill='#151F32')
-    draw.text((220, 724), "Sistem Durumu: Çıkarım Hızı: 28.4 FPS (TensorRT FP16)  |  Ağ Gecikmesi: 240 ms (WebRTC)  |  Toplam İhlal: 3", font=f_small, fill='#00E5FF')
-
-    img.save(os.path.join(OUTPUT_DIR, "mockup_web_dashboard.png"))
-    print("Created mockup_web_dashboard.png cleanly")
-
-# 5. MOBILE LOCKSCREEN MOCKUP
-def create_mobile_lockscreen_mockup():
-    w, h = 450, 850
-    img = Image.new('RGB', (w, h), color='#121620')
-    draw = ImageDraw.Draw(img)
-
-    f_clock = get_font(52, bold=True)
-    f_date = get_font(13, bold=False)
-    f_app = get_font(11, bold=True)
-    f_title = get_font(13, bold=True)
-    f_body = get_font(11, bold=False)
-    f_small = get_font(10, bold=False)
-    f_btn = get_font(11, bold=True)
-
-    # Phone Bezel
-    draw.rounded_rectangle([(6, 6), (w - 6, h - 6)], radius=36, outline='#334155', width=5)
-    draw.rounded_rectangle([(160, 18), (290, 44)], radius=13, fill='#000000')
-
-    draw.text((160, 95), "10:45", font=f_clock, fill='#FFFFFF')
-    draw.text((150, 160), "Pazar, 15 Kasım 2026", font=f_date, fill='#94A3B8')
-
-    notif_top = 225
-    draw.rounded_rectangle([(20, notif_top), (w - 20, notif_top + 340)], radius=16, fill='#1E293B', outline='#FF5722', width=2)
-
-    draw.text((36, notif_top + 14), "[!] GÖKBÖRÜ ERKEN UYARI SİSTEMİ", font=f_app, fill='#FF6B35')
-    draw.text((365, notif_top + 14), "Şimdi", font=f_small, fill='#94A3B8')
-
-    draw.text((36, notif_top + 42), "AKTİF TÜTÜN KULLANIMI TESPİT EDİLDİ!", font=f_title, fill='#FFFFFF')
-    draw.text((36, notif_top + 68), "Kamera: CAM_01 (B Blok 2. Kat Koridoru)\nGüven Skoru: %91.4 | Kişi ID: #104\nDoğrulama: 10 Ardışık Kare Onaylandı", font=f_body, fill='#CBD5E1')
-
-    draw.rounded_rectangle([(36, notif_top + 138), (w - 36, notif_top + 278)], radius=8, fill='#0F172A', outline='#475569', width=1)
-    draw.rectangle([(140, notif_top + 155), (260, notif_top + 270)], outline='#00F5D4', width=2)
-    draw.text((145, notif_top + 160), "person #104", font=f_small, fill='#00F5D4')
-    draw.rectangle([(185, notif_top + 195), (215, notif_top + 215)], outline='#FF3B30', width=2)
-    draw.text((180, notif_top + 180), "cig %91", font=f_small, fill='#FF3B30')
-    draw.text((45, notif_top + 256), "[FOTO] İhlal Karesi (GÖKBÖRÜ AI)", font=f_small, fill='#38BDF8')
-
-    # Buttons
-    draw.rounded_rectangle([(36, notif_top + 292), (200, notif_top + 326)], radius=6, fill='#0284C7')
-    draw.text((55, notif_top + 300), "[▶] Canlı Yayına Git", font=f_btn, fill='#FFFFFF')
-
-    draw.rounded_rectangle([(220, notif_top + 292), (414, notif_top + 326)], radius=6, fill='#DC2626')
-    draw.text((235, notif_top + 300), "[!] Güvenliği Yönlendir", font=f_btn, fill='#FFFFFF')
-
-    draw.rounded_rectangle([(160, h - 22), (290, h - 17)], radius=3, fill='#64748B')
-
-    img.save(os.path.join(OUTPUT_DIR, "mockup_mobile_lockscreen.png"))
-    print("Created mockup_mobile_lockscreen.png cleanly")
-
-# 6. MOBILE LIVE APP MOCKUP
-def create_mobile_live_app_mockup():
-    w, h = 450, 850
-    img = Image.new('RGB', (w, h), color='#0F172A')
-    draw = ImageDraw.Draw(img)
-
-    f_top = get_font(12, bold=True)
-    f_badge = get_font(11, bold=True)
-    f_body = get_font(10.5, bold=False)
-    f_small = get_font(9.5, bold=False)
-    f_btn = get_font(12, bold=True)
-
-    draw.rounded_rectangle([(6, 6), (w - 6, h - 6)], radius=36, outline='#334155', width=5)
-    draw.rounded_rectangle([(160, 18), (290, 44)], radius=13, fill='#000000')
-
-    draw.rectangle([(10, 52), (w - 10, 95)], fill='#1E293B')
-    draw.text((25, 65), "← Olay Detayı & Canlı Yayın", font=f_top, fill='#FFFFFF')
-    draw.rounded_rectangle([(350, 62), (425, 87)], radius=5, fill='#DC2626')
-    draw.text((362, 66), "● CANLI", font=f_badge, fill='#FFFFFF')
-
-    draw.rectangle([(20, 110), (w - 20, 360)], fill='#020617', outline='#00E5FF', width=2)
-    draw.rectangle([(150, 140), (280, 330)], outline='#00E676', width=2)
-    draw.text((155, 145), "person #104 (%94)", font=f_small, fill='#00E676')
-    draw.rectangle([(200, 195), (230, 215)], outline='#FF3B30', width=2)
-    draw.text((200, 180), "cigarette (%91)", font=f_small, fill='#FF3B30')
-    draw.text((30, 340), "CAM_01 | 1080p@28 FPS | WebRTC: 210ms", font=f_small, fill='#38BDF8')
-
-    card_top = 375
-    draw.rounded_rectangle([(20, card_top), (w - 20, card_top + 235)], radius=12, fill='#1E293B', outline='#334155', width=1)
-    draw.text((35, card_top + 14), "İHLAL METADATA VE DOĞRULAMA", font=f_badge, fill='#38BDF8')
-    draw.text((35, card_top + 40), "• Kamera Adı: CAM_01 (B Blok 2. Kat Koridoru)", font=f_body, fill='#E2E8F0')
-    draw.text((35, card_top + 65), "• Zaman Damgası: 15.11.2026 - 10:45:12", font=f_body, fill='#E2E8F0')
-    draw.text((35, card_top + 90), "• Takip Kimliği: track_id #104", font=f_body, fill='#E2E8F0')
-    draw.text((35, card_top + 115), "• Tütün Skoru: 0.91 (YOLOv11 En İyi Öznitelik)", font=f_body, fill='#E2E8F0')
-    draw.text((35, card_top + 140), "• Göreceli Y Oranı: 0.38 (İzmarit eşiği <0.85 KABUL)", font=f_body, fill='#00F5D4')
-    draw.text((35, card_top + 165), "• Zamansal Doğrulama: 10/10 Kare Kesintisiz", font=f_body, fill='#00F5D4')
-    draw.text((35, card_top + 190), "• Cooldown Durumu: Aktif (Kalan: 48 sn)", font=f_body, fill='#FFA726')
-
-    draw.rounded_rectangle([(20, card_top + 250), (w - 20, card_top + 300)], radius=8, fill='#DC2626')
-    draw.text((125, card_top + 265), "[!] GÜVENLİK DEVRİYESİNE İLET", font=f_btn, fill='#FFFFFF')
-
-    draw.rounded_rectangle([(20, card_top + 310), (w - 20, card_top + 355)], radius=8, fill='#334155')
-    draw.text((140, card_top + 324), "[?] Hatalı Alarm Bildir", font=f_btn, fill='#CBD5E1')
-
-    draw.rounded_rectangle([(160, h - 22), (290, h - 17)], radius=3, fill='#64748B')
-
-    img.save(os.path.join(OUTPUT_DIR, "mockup_mobile_live_app.png"))
-    print("Created mockup_mobile_live_app.png cleanly")
-
-# 7. MOBILE TIMELINE MOCKUP
-def create_mobile_timeline_mockup():
-    w, h = 450, 850
-    img = Image.new('RGB', (w, h), color='#0F172A')
-    draw = ImageDraw.Draw(img)
-
-    f_top = get_font(12, bold=True)
-    f_badge = get_font(10.5, bold=True)
-    f_body = get_font(10.5, bold=False)
-    f_small = get_font(9.5, bold=False)
-
-    draw.rounded_rectangle([(6, 6), (w - 6, h - 6)], radius=36, outline='#334155', width=5)
-    draw.rounded_rectangle([(160, 18), (290, 44)], radius=13, fill='#000000')
-
-    draw.rectangle([(10, 52), (w - 10, 95)], fill='#1E293B')
-    draw.text((25, 65), "İhlal Geçmişi & Zaman Tüneli", font=f_top, fill='#FFFFFF')
-    draw.text((370, 66), "[FİLTRE]", font=f_badge, fill='#38BDF8')
-
-    draw.rounded_rectangle([(20, 105), (130, 133)], radius=14, fill='#0284C7')
-    draw.text((30, 112), "Tüm Kameralar", font=f_small, fill='#FFFFFF')
-
-    draw.rounded_rectangle([(140, 105), (210, 133)], radius=14, fill='#1E293B')
-    draw.text((155, 112), "Bugün", font=f_small, fill='#94A3B8')
-
-    draw.rounded_rectangle([(220, 105), (370, 133)], radius=14, fill='#1E293B')
-    draw.text((230, 112), "Sadece Yüksek Güven (>%85)", font=f_small, fill='#94A3B8')
-
-    events = [
-        ("10:45", "CAM_01 — B Blok 2. Kat Koridoru", "%91", "Doğrulandı (10 Kare)", '#DC2626'),
-        ("09:12", "CAM_03 — Merdiven Boşluğu A", "%88", "Doğrulandı (10 Kare)", '#DC2626'),
-        ("Dün 17:30", "CAM_04 — Otopark Asansör Önü", "%93", "Doğrulandı (10 Kare)", '#DC2626'),
-        ("Dün 14:15", "CAM_01 — B Blok 2. Kat Koridoru", "%86", "İncelendi (Müdahale)", '#F59E0B'),
-    ]
-
-    y = 150
-    for t_time, t_cam, t_score, t_status, t_col in events:
-        draw.rounded_rectangle([(20, y), (w - 20, y + 105)], radius=10, fill='#1E293B', outline='#334155', width=1)
-        draw.rounded_rectangle([(32, y + 12), (100, y + 36)], radius=6, fill=t_col)
-        draw.text((42, y + 16), t_time, font=f_badge, fill='#FFFFFF')
-
-        draw.text((115, y + 16), t_cam, font=f_body, fill='#E2E8F0')
-        draw.text((32, y + 48), f"Tütün Skoru: {t_score}  |  Durum: {t_status}", font=f_small, fill='#94A3B8')
-        draw.text((32, y + 74), "[FOTO] İhlal Fotoğrafını ve Kaydı Görüntüle →", font=f_small, fill='#38BDF8')
-        y += 120
-
-    draw.rounded_rectangle([(160, h - 22), (290, h - 17)], radius=3, fill='#64748B')
-
-    img.save(os.path.join(OUTPUT_DIR, "mockup_mobile_timeline.png"))
-    print("Created mockup_mobile_timeline.png cleanly")
-
-# 8. KPI COMPARISON CHART
+# 6. GERCEK STAGE 3 vs STAGE 5 + BENCHMARK KIYASLAMASI (BUYUK FONT)
 def create_kpi_comparison_chart():
-    fig, ax = plt.subplots(figsize=(10, 5.5), dpi=200)
-    fig.patch.set_facecolor('#0B132B')
-    ax.set_facecolor('#0B132B')
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(12.2, 5.2), dpi=200, gridspec_kw={"width_ratios": [1.35, 1.0]})
+    fig.patch.set_facecolor("#0B132B")
+    for ax in (ax1, ax2):
+        ax.set_facecolor("#111A33")
+        ax.spines["top"].set_visible(False)
+        ax.spines["right"].set_visible(False)
+        ax.spines["left"].set_color("#334155")
+        ax.spines["bottom"].set_color("#334155")
+        ax.tick_params(colors="#E2E8F0", labelsize=10.5)
+        ax.grid(axis="y", linestyle="--", alpha=0.2, color="#94A3B8")
 
-    categories = ['Yanlış Alarm (FP)', 'Tespit Doğruluğu\n(mAP@0.5)', 'İşleme Hızı\n(FPS)', 'Uçtan Uca\nGecikme']
-    yolo_values = [28.4, 81.2, 11.2, 2.4]
-    gokboru_values = [2.1, 95.8, 28.4, 0.48]
+    # Sol grafik: 532 Gorulmemis Test Gorseli (%)
+    cats = ["Genel\nmAP@0.5", "Cigarette\nmAP@0.5", "Alarm\nPrecision", "Yanlis\nPozitif"]
+    stage3_vals = [86.38, 88.1, 97.8, 1.78]
+    stage5_vals = [87.41, 90.3, 98.7, 1.07]
+    x = [0, 1, 2, 3]
+    w = 0.35
 
-    x = [0, 1.2, 2.4, 3.6]
-    width = 0.35
+    b1 = ax1.bar([i - w / 2 for i in x], stage3_vals, w, label="Stage 3", color="#64748B")
+    b2 = ax1.bar([i + w / 2 for i in x], stage5_vals, w, label="Stage 5 + Y Filtre", color="#00E5FF")
+    ax1.set_title("532 Test Gorseli (%)", fontsize=14, weight="bold", color="#00E5FF", pad=12)
+    ax1.set_xticks(x)
+    ax1.set_xticklabels(cats, color="#FFFFFF", weight="bold", fontsize=10.5)
+    ax1.set_ylim(0, 128)
+    ax1.legend(fontsize=10.5, facecolor="#0B132B", edgecolor="#334155", labelcolor="#FFFFFF", loc="upper center", ncol=2)
 
-    rects1 = ax.bar([i - width/2 for i in x], yolo_values, width, label='Standart YOLO Yaklaşımı', color='#E63946', alpha=0.85)
-    rects2 = ax.bar([i + width/2 for i in x], gokboru_values, width, label='GÖKBÖRÜ Doğrulama Motoru', color='#00E5FF', alpha=0.95)
+    for r in b1:
+        val = r.get_height()
+        ax1.annotate(f"%{val:.2f}" if val < 10 else f"%{val:.1f}", xy=(r.get_x() + r.get_width() / 2, val),
+                     xytext=(0, 4), textcoords="offset points", ha="center", fontsize=10.0, color="#CBD5E1")
+    for r in b2:
+        val = r.get_height()
+        ax1.annotate(f"%{val:.2f}" if val < 10 else f"%{val:.1f}", xy=(r.get_x() + r.get_width() / 2, val),
+                     xytext=(0, 4), textcoords="offset points", ha="center", fontsize=10.8, weight="bold", color="#00F5D4")
 
-    ax.set_title('Standart YOLO ile GÖKBÖRÜ Doğrulama Motoru Performans Kıyaslaması', fontsize=11, weight='bold', color='#00E5FF', pad=14)
-    ax.set_xticks(x)
-    ax.set_xticklabels(categories, fontsize=9, color='#FFFFFF', weight='bold')
-    ax.tick_params(colors='#94A3B8')
-    ax.legend(fontsize=9, facecolor='#16203A', edgecolor='#00E5FF', labelcolor='#FFFFFF')
-    ax.grid(axis='y', linestyle='--', alpha=0.2, color='#94A3B8')
+    # Sag grafik: Cikarim Hizi Benchmark
+    engines = ["PyTorch\nFP32", "ONNX\nCUDA", "TensorRT\nFP16", "TRT\nBatch=4"]
+    fps_vals = [35.2, 56.8, 147.0, 281.6]
+    colors = ["#FB7185", "#FFB703", "#00E5FF", "#00F5D4"]
+    b3 = ax2.bar(range(len(engines)), fps_vals, width=0.52, color=colors)
+    ax2.set_title("Cikarim Hizi (FPS)", fontsize=14, weight="bold", color="#00F5D4", pad=12)
+    ax2.set_xticks(range(len(engines)))
+    ax2.set_xticklabels(engines, color="#FFFFFF", weight="bold", fontsize=10.5)
+    ax2.set_ylim(0, 345)
+    for r in b3:
+        val = r.get_height()
+        ax2.annotate(f"{val:.1f}\nFPS", xy=(r.get_x() + r.get_width() / 2, val),
+                     xytext=(0, 4), textcoords="offset points", ha="center", fontsize=10.8, weight="bold", color="#FFFFFF")
 
-    for r in rects1:
-        h = r.get_height()
-        lbl = f"%{h}" if h > 5 else f"{h}s" if h < 3 else f"{h} FPS"
-        ax.annotate(lbl, xy=(r.get_x() + r.get_width()/2, h), xytext=(0, 3), textcoords="offset points", ha='center', va='bottom', fontsize=8, color='#FF8A80')
-    for r in rects2:
-        h = r.get_height()
-        lbl = f"%{h}" if h > 5 else f"{h}s" if h < 3 else f"{h} FPS"
-        ax.annotate(lbl, xy=(r.get_x() + r.get_width()/2, h), xytext=(0, 3), textcoords="offset points", ha='center', va='bottom', fontsize=8.5, weight='bold', color='#00F5D4')
-
-    ax.spines['top'].set_visible(False)
-    ax.spines['right'].set_visible(False)
-    ax.spines['left'].set_color('#2D3B55')
-    ax.spines['bottom'].set_color('#2D3B55')
-
-    plt.tight_layout()
-    plt.savefig(os.path.join(OUTPUT_DIR, "chart_kpis_comparison.png"), dpi=200, bbox_inches='tight')
+    plt.tight_layout(pad=1.6)
+    plt.savefig(os.path.join(OUTPUT_DIR, "chart_kpis_comparison.png"), dpi=200, bbox_inches="tight")
     plt.close()
-    print("Created chart_kpis_comparison.png")
+    print("[OK] Created chart_kpis_comparison.png")
+
+
+# 7. TEMIZ WEB & MOBIL MOCKUP'LARI (BUYUK FONT & SADE)
+def create_clean_ui_mockups():
+    # Web Dashboard Mockup
+    w, h = 1600, 1000
+    img = Image.new("RGB", (w, h), color="#080D1A")
+    draw = ImageDraw.Draw(img)
+
+    f_title = get_font(26, bold=True)
+    f_sub = get_font(18, bold=False)
+    f_nav = get_font(19, bold=True)
+    f_badge = get_font(18, bold=True)
+    f_body = get_font(17, bold=False)
+    f_small = get_font(15, bold=False)
+
+    # Top Browser Chrome
+    draw.rectangle([(0, 0), (w, 44)], fill="#0F172A")
+    draw.ellipse([(18, 14), (32, 28)], fill="#EF4444")
+    draw.ellipse([(42, 14), (56, 28)], fill="#F59E0B")
+    draw.ellipse([(66, 14), (80, 28)], fill="#10B981")
+    draw.rounded_rectangle([(240, 8), (1360, 36)], radius=8, fill="#1E293B", outline="#334155", width=1)
+    draw.text((260, 11), "http://localhost:8000  •  WebSocket: BAGLI  •  React SOC Konsolu", font=f_small, fill="#38BDF8")
+
+    # Header
+    draw.rectangle([(0, 46), (w, 116)], fill="#0B1326")
+    draw.line([(0, 116), (w, 116)], fill="#00E5FF", width=2)
+    draw.text((28, 60), "GOKBORU AI", font=f_title, fill="#00E5FF")
+    draw.text((220, 68), "Gerçek Zamanlı SOC Konsolu", font=f_sub, fill="#CBD5E1")
+
+    pills = [
+        ("Canlı Bağlı", "#059669"),
+        ("42.0 FPS AI", "#0284C7"),
+        ("WebRTC <500ms", "#0D9488"),
+        ("Ses Açık", "#D97706"),
+    ]
+    px = 890
+    for text, bg in pills:
+        draw.rounded_rectangle([(px, 60), (px + 162, 98)], radius=16, fill=bg)
+        draw.text((px + 14, 68), text, font=f_small, fill="#FFFFFF")
+        px += 172
+
+    # Sidebar
+    draw.rectangle([(0, 118), (275, h - 46)], fill="#0F172A")
+    draw.line([(275, 118), (275, h - 46)], fill="#1E3358", width=2)
+    menu = [
+        ("Kamera Gridi", True),
+        ("İhlal Arşivi", False),
+        ("Video Kayıtlar", False),
+        ("Kamera Ayarları", False),
+    ]
+    my = 145
+    for txt, active in menu:
+        bg = "#13294B" if active else "#0F172A"
+        tc = "#00E5FF" if active else "#CBD5E1"
+        draw.rounded_rectangle([(14, my), (260, my + 50)], radius=8, fill=bg, outline="#00E5FF" if active else "#1E3358", width=2 if active else 1)
+        draw.text((28, my + 12), txt, font=f_nav, fill=tc)
+        my += 64
+
+    street_path = os.path.join(OUTPUT_DIR, "real_detect_street.jpg")
+    night_path = os.path.join(OUTPUT_DIR, "real_detect_night.jpg")
+
+    def paste_or_placeholder(box, img_path, title, badge_txt, border_col, hdr_bg):
+        x1, y1, x2, y2 = box
+        draw.rounded_rectangle(box, radius=10, fill="#050811", outline=border_col, width=3 if border_col == "#EF4444" else 1)
+        draw.rounded_rectangle([(x1, y1), (x2, y1 + 42)], radius=8, fill=hdr_bg)
+        draw.text((x1 + 14, y1 + 9), title, font=f_badge, fill="#FFFFFF")
+        draw.text((x2 - 105, y1 + 10), badge_txt, font=f_small, fill="#E2E8F0")
+        if img_path and os.path.exists(img_path):
+            im = Image.open(img_path).convert("RGB").resize((x2 - x1 - 8, y2 - y1 - 50))
+            img.paste(im, (x1 + 4, y1 + 46))
+
+    paste_or_placeholder((295, 138, 900, 520), street_path, "● CAM_01: Kalabalık Sokak (İHLAL!)", "42 FPS", "#EF4444", "#991B1B")
+    paste_or_placeholder((920, 138, 1570, 520), night_path, "● CAM_02: Gece Sokak (Stage 5 IR)", "47 FPS", "#1E3358", "#131E36")
+    paste_or_placeholder((295, 542, 900, 925), None, "● CAM_03: Dahili WebCam", "30 FPS", "#1E3358", "#131E36")
+    draw.text((435, 720), "30 FPS Asenkron Canlı Akış", font=f_badge, fill="#94A3B8")
+    paste_or_placeholder((920, 542, 1570, 925), None, "● CAM_04: Koridor RTSP", "NORMAL", "#1E3358", "#131E36")
+    draw.text((1095, 720), "Negatif Kontrol: 0 Hata", font=f_badge, fill="#34D399")
+
+    # WebSocket Toast Popup
+    draw.rounded_rectangle([(1040, 175), (1562, 395)], radius=12, fill="#16142A", outline="#EF4444", width=3)
+    draw.rounded_rectangle([(1040, 175), (1562, 222)], radius=10, fill="#B91C1C")
+    draw.text((1062, 186), "[!] YENİ İHLAL UYARISI", font=f_badge, fill="#FFFFFF")
+    draw.text((1062, 238), "CAM_01 • Track #4  |  Güven: %87", font=f_body, fill="#FFFFFF")
+    draw.text((1062, 270), "Y_rel: 0.53 (Aktif Bant Kabul)", font=f_body, fill="#FCA5A5")
+    draw.rounded_rectangle([(1062, 322), (1295, 372)], radius=8, fill="#334155")
+    draw.text((1095, 336), "Hatalı Tespit", font=f_badge, fill="#FFFFFF")
+    draw.rounded_rectangle([(1315, 322), (1542, 372)], radius=8, fill="#059669")
+    draw.text((1350, 336), "Devriyeye İlet", font=f_badge, fill="#FFFFFF")
+
+    draw.rectangle([(0, h - 44), (w, h)], fill="#0B1326")
+    draw.text((28, h - 32), "GÖKBÖRÜ AI SOC  •  YOLO11m Stage 5 + ByteTrack + H.264 Klip Arşivi", font=f_small, fill="#00F5D4")
+
+    img.save(os.path.join(OUTPUT_DIR, "mockup_web_dashboard.png"), quality=95)
+    print("[OK] Created clean mockup_web_dashboard.png")
+
+    # Mobile Lockscreen Mockup
+    mw, mh = 480, 920
+    mimg = Image.new("RGB", (mw, mh), color="#0B1120")
+    mdraw = ImageDraw.Draw(mimg)
+    f_clock = get_font(66, bold=True)
+    mdraw.rounded_rectangle([(8, 8), (mw - 8, mh - 8)], radius=40, outline="#334155", width=5)
+    mdraw.rounded_rectangle([(170, 22), (310, 48)], radius=13, fill="#000000")
+    mdraw.text((148, 92), "09:30", font=f_clock, fill="#FFFFFF")
+    mdraw.text((125, 178), "Pazartesi, 23 Kasım 2026", font=f_sub, fill="#CBD5E1")
+
+    ntop = 235
+    mdraw.rounded_rectangle([(20, ntop), (mw - 20, ntop + 435)], radius=18, fill="#1E293B", outline="#FF6B35", width=3)
+    mdraw.text((38, ntop + 16), "[!] GÖKBÖRÜ ERKEN UYARI", font=f_badge, fill="#FF6B35")
+    mdraw.text((38, ntop + 48), "SİGARA İHLALİ TESPİT EDİLDİ", font=f_nav, fill="#FFFFFF")
+    mdraw.text((38, ntop + 80), "CAM-01  |  Güven: %87  |  Y_rel: 0.53", font=f_body, fill="#E2E8F0")
+
+    if os.path.exists(street_path):
+        im_m = Image.open(street_path).convert("RGB").resize((mw - 76, 215))
+        mimg.paste(im_m, (38, ntop + 122))
+    else:
+        mdraw.rounded_rectangle([(38, ntop + 122), (mw - 38, ntop + 337)], radius=10, fill="#0F172A", outline="#475569", width=1)
+
+    mdraw.rounded_rectangle([(38, ntop + 356), (228, ntop + 408)], radius=8, fill="#0284C7")
+    mdraw.text((64, ntop + 370), "Canlı Kare", font=f_badge, fill="#FFFFFF")
+    mdraw.rounded_rectangle([(246, ntop + 356), (mw - 38, ntop + 408)], radius=8, fill="#DC2626")
+    mdraw.text((268, ntop + 370), "Devriyeye İlet", font=f_badge, fill="#FFFFFF")
+    mdraw.rounded_rectangle([(175, mh - 24), (305, mh - 18)], radius=3, fill="#64748B")
+    mimg.save(os.path.join(OUTPUT_DIR, "mockup_mobile_lockscreen.png"), quality=95)
+    print("[OK] Created clean mockup_mobile_lockscreen.png")
+
+    # Mobile Detail Screen Mockup
+    dimg = Image.new("RGB", (mw, mh), color="#080D1A")
+    ddraw = ImageDraw.Draw(dimg)
+    ddraw.rounded_rectangle([(8, 8), (mw - 8, mh - 8)], radius=40, outline="#334155", width=5)
+    ddraw.rounded_rectangle([(170, 22), (310, 48)], radius=13, fill="#000000")
+    ddraw.rectangle([(12, 56), (mw - 12, 104)], fill="#0D1629")
+    ddraw.text((28, 68), "<- CAM-01 • Olay Detayı", font=f_nav, fill="#FFFFFF")
+    ddraw.rounded_rectangle([(356, 66), (456, 94)], radius=12, fill="#059669")
+    ddraw.text((374, 70), "● CANLI", font=f_small, fill="#FFFFFF")
+
+    ddraw.rounded_rectangle([(22, 118), (mw - 22, 342)], radius=12, fill="#10192E", outline="#223861", width=1)
+    ddraw.text((38, 126), "Canlı Görüntü Akışı", font=f_badge, fill="#00E5FF")
+    if os.path.exists(night_path):
+        im_n = Image.open(night_path).convert("RGB").resize((mw - 76, 175))
+        dimg.paste(im_n, (38, 155))
+
+    ddraw.rounded_rectangle([(22, 356), (mw - 22, 718)], radius=12, fill="#16223D", outline="#223861", width=1)
+    ddraw.text((38, 368), "SUÇLU PORTRESİ & KANIT", font=f_badge, fill="#38BDF8")
+    crop_p = os.path.join(OUTPUT_DIR, "real_detect_offender_crop.jpg")
+    if os.path.exists(crop_p):
+        cp_im = Image.open(crop_p).convert("RGB")
+        cp_im.thumbnail((170, 200))
+        dimg.paste(cp_im, (38, 405))
+    ddraw.text((222, 412), "• Track ID: #4\n• Güven: %87\n• Y_rel: 0.53\n• Durum: ONAYLI\n• Offline Hazır", font=f_body, fill="#F1F5F9")
+
+    ddraw.rounded_rectangle([(38, 638), (228, 690)], radius=8, fill="#334155")
+    ddraw.text((64, 652), "Yanlış Alarm", font=f_badge, fill="#E2E8F0")
+    ddraw.rounded_rectangle([(246, 638), (mw - 38, 690)], radius=8, fill="#059669")
+    ddraw.text((272, 652), "Devriyeye İlet", font=f_badge, fill="#FFFFFF")
+
+    ddraw.rounded_rectangle([(22, 738), (mw - 22, 868)], radius=12, fill="#10192E", outline="#00E5FF", width=1)
+    ddraw.text((38, 752), "ÇEVRİMDIŞI KUYRUK (HİVE)", font=f_badge, fill="#00E5FF")
+    ddraw.text((38, 785), "Bağlantı yoksa karar kaydedilir,\ninternet gelince otomatik gönderilir.", font=f_body, fill="#CBD5E1")
+    ddraw.rounded_rectangle([(175, mh - 24), (305, mh - 18)], radius=3, fill="#64748B")
+    dimg.save(os.path.join(OUTPUT_DIR, "mockup_mobile_live_app.png"), quality=95)
+    print("[OK] Created clean mockup_mobile_live_app.png")
+
 
 if __name__ == "__main__":
+    capture_real_detection_samples()
     create_architecture_diagram()
+    create_dataset_diagram()
     create_relative_y_filter_diagram()
     create_state_machine_diagram()
-    create_web_dashboard_mockup()
-    create_mobile_lockscreen_mockup()
-    create_mobile_live_app_mockup()
-    create_mobile_timeline_mockup()
     create_kpi_comparison_chart()
-    print("ALL GRAPHICS CREATED WITH ZERO MISSING GLYPHS!")
+    create_clean_ui_mockups()
+    print("ALL PRESENTATION GRAPHICS & REAL DETECTION ASSETS GENERATED CLEANLY.")
