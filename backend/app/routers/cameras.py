@@ -1,3 +1,4 @@
+from urllib.parse import urlparse
 from typing import List
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
@@ -12,9 +13,11 @@ router = APIRouter(prefix="/cameras", tags=["Kameralar (CCTV & RTSP Yönetimi)"]
 
 def _populate_stream_urls(cam: Camera) -> CameraResponse:
     res = CameraResponse.model_validate(cam)
+    parsed = urlparse(settings.MEDIAMTX_PUBLIC_URL or "")
+    pub_host = parsed.hostname or ("localhost" if settings.MEDIAMTX_HOST == "mediamtx" else settings.MEDIAMTX_HOST)
     # MediaMTX WebRTC (WHEP) ve HLS bağlantı linkleri
-    base_webrtc = f"http://{settings.MEDIAMTX_HOST}:{settings.MEDIAMTX_WEBRTC_PORT}"
-    base_hls = f"http://{settings.MEDIAMTX_HOST}:{settings.MEDIAMTX_HLS_PORT}"
+    base_webrtc = f"http://{pub_host}:{settings.MEDIAMTX_WEBRTC_PORT}"
+    base_hls = f"http://{pub_host}:{settings.MEDIAMTX_HLS_PORT}"
     res.webrtc_url = f"{base_webrtc}/{cam.stream_key}/whep"
     res.hls_url = f"{base_hls}/{cam.stream_key}/index.m3u8"
     return res

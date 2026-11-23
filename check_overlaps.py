@@ -1,6 +1,6 @@
 import pptx
 
-prs = pptx.Presentation("GOKBORU_Tutun_Tespiti_Proje_Sunumu.pptx")
+prs = pptx.Presentation("GOKBORU_Tutun_Tespiti_Proje_Sunumu_Guncel.pptx")
 overlaps_found = 0
 
 for s_idx, slide in enumerate(prs.slides, 1):

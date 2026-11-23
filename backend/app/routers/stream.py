@@ -1,3 +1,4 @@
+from urllib.parse import urlparse
 from typing import Dict, Any, List
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
@@ -10,9 +11,17 @@ from backend.app.config import settings
 router = APIRouter(prefix="/stream", tags=["Canlı Akış & MediaMTX (WebRTC / HLS / RTSP)"])
 
 
+def _get_mediamtx_browser_host() -> str:
+    parsed = urlparse(settings.MEDIAMTX_PUBLIC_URL or "")
+    if parsed.hostname:
+        return parsed.hostname
+    return "localhost" if settings.MEDIAMTX_HOST == "mediamtx" else settings.MEDIAMTX_HOST
+
+
 @router.get("/info", summary="Canlı Akış Sunucusu Bilgileri")
 def get_stream_server_info():
     """MediaMTX canlı akış sunucusunun RTSP, WebRTC ve HLS port/erişim detaylarını döndürür."""
+    pub_host = _get_mediamtx_browser_host()
     return {
         "server": "MediaMTX / go2rtc High-Concurrency Live Media Server",
         "latency_target": "<500 ms (WebRTC WHEP)",
@@ -23,8 +32,8 @@ def get_stream_server_info():
             "api": settings.MEDIAMTX_API_PORT
         },
         "protocols": {
-            "webrtc_whep": f"http://{settings.MEDIAMTX_HOST}:{settings.MEDIAMTX_WEBRTC_PORT}/{{stream_key}}/whep",
-            "hls": f"http://{settings.MEDIAMTX_HOST}:{settings.MEDIAMTX_HLS_PORT}/{{stream_key}}/index.m3u8",
+            "webrtc_whep": f"http://{pub_host}:{settings.MEDIAMTX_WEBRTC_PORT}/{{stream_key}}/whep",
+            "hls": f"http://{pub_host}:{settings.MEDIAMTX_HLS_PORT}/{{stream_key}}/index.m3u8",
             "rtsp": f"rtsp://{settings.MEDIAMTX_HOST}:{settings.MEDIAMTX_RTSP_PORT}/{{stream_key}}"
         }
     }
@@ -33,6 +42,7 @@ def get_stream_server_info():
 @router.get("/cameras", summary="Aktif Kameraların WebRTC & HLS Bağlantıları")
 def get_camera_streams(db: Session = Depends(get_db)):
     """Tüm aktif kameraların WebRTC (<500ms) ve HLS canlı yayın linklerini listeler."""
+    pub_host = _get_mediamtx_browser_host()
     cameras = db.query(Camera).filter(Camera.is_active == True).all()
     results = []
     for c in cameras:
@@ -41,8 +51,8 @@ def get_camera_streams(db: Session = Depends(get_db)):
             "name": c.name,
             "location": c.location,
             "stream_key": c.stream_key,
-            "webrtc_url": f"http://localhost:{settings.MEDIAMTX_WEBRTC_PORT}/{c.stream_key}/whep",
-            "hls_url": f"http://localhost:{settings.MEDIAMTX_HLS_PORT}/{c.stream_key}/index.m3u8",
+            "webrtc_url": f"http://{pub_host}:{settings.MEDIAMTX_WEBRTC_PORT}/{c.stream_key}/whep",
+            "hls_url": f"http://{pub_host}:{settings.MEDIAMTX_HLS_PORT}/{c.stream_key}/index.m3u8",
             "rtsp_url": c.rtsp_url,
             "latency": "<500ms"
         })

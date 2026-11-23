@@ -39,6 +39,9 @@ class GokboruEngine:
         consecutive_threshold: int = 10,
         cooldown_seconds: float = 60.0,
         alerts_dir: str = "alerts",
+        enable_roi_zoom: bool = True,
+        roi_conf_min: float = 0.40,
+        roi_max_persons: int = 4,
     ):
         if not os.path.exists(weights_path):
             for fallback in (
@@ -55,6 +58,8 @@ class GokboruEngine:
                 raise FileNotFoundError(f"Model ağırlığı bulunamadı: {weights_path}")
 
         self.device = 0 if torch.cuda.is_available() else "cpu"
+        if self.device != "cpu":
+            torch.backends.cudnn.benchmark = True
 
         # GPU mevcutsa ve best.pt yanında derlenmiş TensorRT FP16 (.engine) varsa otomatik öncelik ver
         original_weights = weights_path
@@ -75,6 +80,8 @@ class GokboruEngine:
             try:
                 self.model = YOLO(weights_path, task="detect")
                 self.backend_label = "TensorRT FP16 (CUDA)"
+                # Statik TensorRT motoru 800x800 derlendiyse imgsz'yi motorla eşle
+                imgsz = 800
                 print(f"[BILGI] TensorRT FP16 Donanım Hızlandırma Motoru Yüklendi: {weights_path}")
             except Exception as exc:
                 print(f"[UYARI] TensorRT motoru yüklenemedi ({exc}), PyTorch modeline dönülüyor: {original_weights}")
@@ -96,9 +103,36 @@ class GokboruEngine:
         self.consecutive_threshold = consecutive_threshold
         self.cooldown_seconds = cooldown_seconds
         self.alerts_dir = alerts_dir
+        self.enable_roi_zoom = enable_roi_zoom
+        self.roi_conf_min = roi_conf_min
+        self.roi_max_persons = roi_max_persons
         os.makedirs(self.alerts_dir, exist_ok=True)
         self.tracks: Dict[int, TrackState] = {}
         self.last_violation_packets: List[Dict] = []
+        self.last_overlays: List[Dict] = []
+
+    @staticmethod
+    def draw_overlays(frame, overlays: List[Dict]):
+        """Draw cached detection/FSM overlays onto a live frame in-place (<0.3 ms)."""
+        if not overlays:
+            return frame
+        fh, fw = frame.shape[:2]
+        for ov in overlays:
+            sw, sh = ov.get("src_wh", (fw, fh))
+            sx = fw / float(max(1, sw))
+            sy = fh / float(max(1, sh))
+            px1, py1, px2, py2 = ov["p_box"]
+            px1, py1, px2, py2 = int(px1 * sx), int(py1 * sy), int(px2 * sx), int(py2 * sy)
+            color = ov["color"]
+            cv2.rectangle(frame, (px1, py1), (px2, py2), color, 2)
+            cv2.putText(frame, ov["label"], (px1, max(20, py1 - 8)), cv2.FONT_HERSHEY_SIMPLEX, 0.55, color, 2)
+            cig = ov.get("cig")
+            if cig is not None:
+                cx1, cy1, cx2, cy2 = cig["box"]
+                cx1, cy1, cx2, cy2 = int(cx1 * sx), int(cy1 * sy), int(cx2 * sx), int(cy2 * sy)
+                cv2.rectangle(frame, (cx1, cy1), (cx2, cy2), (0, 255, 0), 2)
+                cv2.putText(frame, cig["label"], (cx1, max(15, cy1 - 6)), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 255, 0), 2)
+        return frame
 
     def match_cig_to_person(
         self, person_xyxy: Tuple[float, float, float, float], cig_boxes: List[Tuple[float, float, float, float, float]]
@@ -206,8 +240,76 @@ class GokboruEngine:
                     cigs.append((box[0], box[1], box[2], box[3], cf))
 
         cig_owners = self.assign_cigs_to_persons(persons, cigs)
+        fh_src, fw_src = frame.shape[:2]
+
+        # Distant / full-body Person-ROI zoom fallback:
+        # When a person occupies a small portion of a wide/compressed frame, a cigarette can shrink to
+        # <12 px and drop below full-frame resolution. Running a single batched pass on upper-body crops
+        # recovers small distant cigarettes while keeping Göreceli-Y + 10-frame FSM intact.
+        if self.enable_roi_zoom and persons:
+            roi_candidates = []
+            for p_idx, (tid, p_box, _) in enumerate(persons):
+                if p_idx in cig_owners:
+                    continue
+                track_key = tid if tid is not None else -1
+                st_existing = self.tracks.get(track_key)
+                if st_existing is not None and st_existing.state == "COOLDOWN" and now < st_existing.cooldown_until:
+                    continue
+                px1, py1, px2, py2 = p_box
+                pw, ph = px2 - px1, py2 - py1
+                if pw >= 48.0 and ph >= 110.0 and (pw < fw_src * 0.48 or ph < fh_src * 0.72):
+                    roi_candidates.append((pw * ph, px1, py1, px2, py2, pw, ph))
+
+            if roi_candidates:
+                roi_candidates.sort(key=lambda item: item[0], reverse=True)
+                crops = []
+                offsets = []
+                for _, px1, py1, px2, py2, pw, ph in roi_candidates[: self.roi_max_persons]:
+                    cx1 = max(0, int(px1 - 0.15 * pw))
+                    cy1 = max(0, int(py1 - 0.08 * ph))
+                    cx2 = min(fw_src, int(px2 + 0.15 * pw))
+                    cy2 = min(fh_src, int(py1 + self.y_rel_max * ph))
+                    crop = frame[cy1:cy2, cx1:cx2]
+                    if crop.size > 0:
+                        crops.append(crop)
+                        offsets.append((cx1, cy1))
+
+                if crops:
+                    if self.is_tensorrt:
+                        # Statik batch=1 TensorRT motoru için ROI kırpmalarını tekil olarak (imgsz=self.imgsz) çalıştır
+                        roi_res_list = []
+                        for single_crop in crops:
+                            r_single = self.model.predict(
+                                single_crop,
+                                imgsz=self.imgsz,
+                                conf=max(self.cig_conf, self.roi_conf_min),
+                                classes=[1],
+                                device=self.device,
+                                verbose=False,
+                            )
+                            if r_single:
+                                roi_res_list.append(r_single[0])
+                    else:
+                        roi_res_list = self.model.predict(
+                            crops,
+                            imgsz=640,
+                            conf=max(self.cig_conf, self.roi_conf_min),
+                            classes=[1],
+                            device=self.device,
+                            verbose=False,
+                        )
+                    added_roi_cigs = False
+                    for r_crop, (ox, oy) in zip(roi_res_list, offsets):
+                        if r_crop.boxes is not None and len(r_crop.boxes) > 0:
+                            for bx, cf in zip(r_crop.boxes.xyxy.cpu().tolist(), r_crop.boxes.conf.cpu().tolist()):
+                                cigs.append((bx[0] + ox, bx[1] + oy, bx[2] + ox, bx[3] + oy, float(cf)))
+                                added_roi_cigs = True
+                    if added_roi_cigs:
+                        cig_owners = self.assign_cigs_to_persons(persons, cigs)
+
         triggered_events = []
         pending_packets = []
+        overlays: List[Dict] = []
         annotated = frame.copy()
 
         for p_idx, (tid, p_box, p_conf) in enumerate(persons):
@@ -249,21 +351,34 @@ class GokboruEngine:
             label = f"ID:{track_key} [{st.state} {st.consecutive_frames}/{self.consecutive_threshold}]"
             cv2.putText(annotated, label, (px1, max(20, py1 - 8)), cv2.FONT_HERSHEY_SIMPLEX, 0.55, box_color, 2)
 
+            cig_ov = None
             if matched_cig is not None:
                 cx1, cy1, cx2, cy2, c_conf, y_rel = map(float, matched_cig)
+                cig_lbl = f"CIG {c_conf:.2f} Y={y_rel:.2f}"
                 cv2.rectangle(annotated, (int(cx1), int(cy1)), (int(cx2), int(cy2)), (0, 255, 0), 2)
                 cv2.putText(
                     annotated,
-                    f"CIG {c_conf:.2f} Y={y_rel:.2f}",
+                    cig_lbl,
                     (int(cx1), max(15, int(cy1) - 6)),
                     cv2.FONT_HERSHEY_SIMPLEX,
                     0.5,
                     (0, 255, 0),
                     2,
                 )
+                cig_ov = {"box": (int(cx1), int(cy1), int(cx2), int(cy2)), "label": cig_lbl}
+
+            overlays.append({
+                "src_wh": (fw_src, fh_src),
+                "p_box": (px1, py1, px2, py2),
+                "color": box_color,
+                "label": label,
+                "cig": cig_ov,
+            })
 
             if st.state == "TRIGGERED":
                 st.state = "COOLDOWN"
+
+        self.last_overlays = overlays
 
         # Save full evidence + cropped offender portrait + Telegram-ready JSON metadata
         self.last_violation_packets = []
@@ -318,6 +433,7 @@ def main():
     parser.add_argument("--stride", type=int, default=1, help="Kare atlama adımı (ör: 60fps video için 2)")
     parser.add_argument("--save-video", type=str, default="", help="Çıktı video yolu (opsiyonel)")
     parser.add_argument("--alerts-dir", type=str, default="alerts", help="İhlal kanıt görselleri klasörü")
+    parser.add_argument("--no-roi-zoom", action="store_true", help="Uzak kişi ROI yakınlaştırma yedeğini kapat")
     parser.add_argument("--headless", action="store_true", help="Pencere açmadan çalıştır")
     args = parser.parse_args()
 
@@ -327,6 +443,7 @@ def main():
         cig_conf=args.cig_conf,
         consecutive_threshold=args.consec,
         alerts_dir=args.alerts_dir,
+        enable_roi_zoom=not args.no_roi_zoom,
     )
     src = int(args.source) if args.source.isdigit() else args.source
     cap = cv2.VideoCapture(src)
@@ -336,6 +453,9 @@ def main():
     writer = None
     fps = cap.get(cv2.CAP_PROP_FPS) or 25.0
     if args.save_video:
+        out_dir = os.path.dirname(os.path.abspath(args.save_video))
+        if out_dir:
+            os.makedirs(out_dir, exist_ok=True)
         w = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
         h = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
         writer = cv2.VideoWriter(args.save_video, cv2.VideoWriter_fourcc(*"mp4v"), fps / max(1, args.stride), (w, h))

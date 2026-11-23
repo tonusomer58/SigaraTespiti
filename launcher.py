@@ -39,6 +39,7 @@ REQUIRED_MODULES: List[Tuple[str, str]] = [
     ("websockets", "websockets>=12.0"),
     ("pydantic", "pydantic>=2.7.0"),
     ("pydantic_settings", "pydantic-settings>=2.2.0"),
+    ("email_validator", "email-validator>=2.1.0"),
     ("sqlalchemy", "SQLAlchemy>=2.0.28"),
     ("httpx", "httpx>=0.27.0"),
     ("dotenv", "python-dotenv>=1.0.1"),
@@ -125,8 +126,19 @@ def ensure_venv(use_system_python: bool = False) -> str:
         log_warn("Mevcut .venv bozuk gorunuyor, yeniden olusturuluyor...")
         shutil.rmtree(VENV_DIR, ignore_errors=True)
 
+    venv_args = [sys.executable, "-m", "venv"]
+    # Sistem Python'da GPU destekli PyTorch kuruluysa gereksiz ~2.6 GB indirmeyi onlemek icin paylas
+    has_sys_cuda_torch = subprocess.run(
+        [sys.executable, "-c", "import torch, ultralytics; assert torch.cuda.is_available()"],
+        capture_output=True,
+    ).returncode == 0
+    if has_sys_cuda_torch:
+        log_info("Sistemde CUDA destekli PyTorch algilandi; .venv sistem paketleriyle olusturuluyor...")
+        venv_args.append("--system-site-packages")
+    venv_args.append(VENV_DIR)
+
     log_info("Izole Python sanal ortami (.venv) olusturuluyor...")
-    res = subprocess.run([sys.executable, "-m", "venv", VENV_DIR])
+    res = subprocess.run(venv_args)
     if res.returncode != 0 or not os.path.exists(venv_py):
         log_warn("Sanal ortam (.venv) olusturulamadi; sistem Python ortamina geciliyor.")
         return sys.executable
@@ -190,7 +202,8 @@ def find_missing_modules(python_exe: str) -> List[Tuple[str, str]]:
 
 def run_pip(python_exe: str, pip_args: List[str]) -> bool:
     clean_proxy_environment()
-    cmd = [python_exe, "-m", "pip", *pip_args]
+    base_flags = ["--retries", "5", "--timeout", "30"] if pip_args and pip_args[0] == "install" else []
+    cmd = [python_exe, "-m", "pip", *pip_args[:1], *base_flags, *pip_args[1:]]
     res = subprocess.run(cmd, env=os.environ.copy())
     return res.returncode == 0
 
@@ -374,9 +387,9 @@ def main() -> int:
     )
     parser.add_argument(
         "--mode",
-        choices=("panel", "detector"),
+        choices=("panel", "backend", "detector"),
         default="panel",
-        help="Calistirilacak uygulama modu: panel (Web/Mobil) veya detector (CLI)",
+        help="Calistirilacak uygulama modu: panel, backend (Moduler DB+API) veya detector (CLI)",
     )
     parser.add_argument(
         "--port",
@@ -438,16 +451,15 @@ def main() -> int:
         print("  Beklenen konumlar:")
         for rel in DEFAULT_WEIGHT_CANDIDATES:
             print(f"    - {os.path.join(BASE_DIR, rel)}")
-        print("  Not: 'runs/' klasoru boyut nedeniyle Git reposuna dahil degildir.")
-        print("       Model agirliginizi yukaridaki yollardan birine yerlestirin")
+        print("  Not: Egitilmis model agirliginizi yukaridaki yollardan birine yerlestirin")
         print("       veya '--weights <dosya_yolu>' parametresiyle baslatin.")
         print()
         return 2
 
     log_ok(f"Model agirligi bulundu: {os.path.relpath(weights_found, BASE_DIR)}")
 
-    # 4. Panel modu ise port kontrolu
-    if args.mode == "panel" and is_port_in_use(port):
+    # 4. Web sunucu modu ise port kontrolu
+    if args.mode in ("panel", "backend") and is_port_in_use(port):
         log_warn(f"Port {port} zaten kullaniliyor (GOKBORU Paneli acik olabilir).")
         choice = input(
             "  [Y] Eski sunucuyu kapatip yeniden baslat (varsayilan) | [A] Yalnizca tarayiciyi ac | [I] Iptal: "
@@ -467,8 +479,9 @@ def main() -> int:
         "rtsp_transport;tcp|fflags;nobuffer|flags;low_delay|timeout;4000000",
     )
 
-    if args.mode == "panel":
-        target_script = os.path.join(BASE_DIR, "gokboru_panel.py")
+    if args.mode in ("panel", "backend"):
+        target_name = "gokboru_panel.py" if args.mode == "panel" else "run_backend.py"
+        target_script = os.path.join(BASE_DIR, target_name)
         cmd = [python_exe, "-u", target_script]
         has_port_arg = any(a == "--port" or a.startswith("--port=") for a in extra_args)
         if not has_port_arg:
@@ -480,13 +493,13 @@ def main() -> int:
 
     print("-" * 72)
     log_info(f"Uygulama baslatiliyor: {os.path.basename(target_script)}")
-    if args.mode == "panel":
+    if args.mode in ("panel", "backend"):
         log_info(f"Web Panel Adresi : http://localhost:{port}")
     log_info("Durdurmak icin bu pencereyi kapatin veya Ctrl+C tuslarina basin.")
     print("-" * 72)
 
     stop_event = threading.Event()
-    if args.mode == "panel" and not args.no_browser:
+    if args.mode in ("panel", "backend") and not args.no_browser:
         t = threading.Thread(
             target=open_browser_when_ready,
             args=(port, stop_event),

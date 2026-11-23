@@ -1,4 +1,5 @@
-﻿import 'package:flutter/material.dart';
+import 'dart:async';
+import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import 'bloc/gokboru_bloc.dart';
@@ -176,15 +177,41 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
   }
 }
 
-class _LiveMonitorTab extends StatelessWidget {
+class _LiveMonitorTab extends StatefulWidget {
   final GokboruState state;
   const _LiveMonitorTab({required this.state});
 
   @override
+  State<_LiveMonitorTab> createState() => _LiveMonitorTabState();
+}
+
+class _LiveMonitorTabState extends State<_LiveMonitorTab> {
+  Timer? _snapTimer;
+  int _snapTick = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _snapTimer = Timer.periodic(const Duration(milliseconds: 600), (_) {
+      if (mounted && widget.state.isOnline) {
+        setState(() => _snapTick++);
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _snapTimer?.cancel();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final state = widget.state;
     final authorized = state.authorizedEvents;
-    final confirmedCount = authorized.where((e) => e.status == 'confirmed').length;
+    final confirmedCount = authorized.where((e) => e.status == 'confirmed' || e.status == 'dispatched').length;
     final primaryCam = state.authorizedCameras.isNotEmpty ? state.authorizedCameras.first : 'CAM-01';
+    final snapUrl = '${state.serverUrl}/api/snapshot.jpg?t=$_snapTick';
 
     return ListView(
       padding: const EdgeInsets.all(16),
@@ -198,34 +225,43 @@ class _LiveMonitorTab extends StatelessWidget {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Text('$primaryCam • Ana Akış', style: const TextStyle(fontWeight: FontWeight.bold)),
+                    Expanded(
+                      child: Text(
+                        state.streamSource.isNotEmpty
+                            ? '$primaryCam • ${state.streamSource}'
+                            : '$primaryCam • Ana Akış',
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontWeight: FontWeight.bold),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
                     Text(
-                      state.isOnline ? 'WebSocket Aktif' : 'Sunucu Bekleniyor',
+                      state.isOnline
+                          ? '${state.liveFps.toStringAsFixed(1)} FPS • Canlı'
+                          : 'Sunucu Bekleniyor',
                       style: const TextStyle(fontSize: 12, color: Color(0xFF00E5FF)),
                     ),
                   ],
                 ),
                 const SizedBox(height: 12),
-                Container(
-                  height: 190,
-                  width: double.infinity,
-                  decoration: BoxDecoration(
-                    color: const Color(0xFF080D1A),
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: const Color(0xFF223861)),
-                  ),
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      const Icon(Icons.videocam_rounded, size: 42, color: Color(0xFF00E5FF)),
-                      const SizedBox(height: 8),
-                      Text(
-                        state.isOnline
-                            ? 'Canlı Telemetri Bağlantısı Kuruldu'
-                            : 'gokboru_panel.py başlatıldığında yayın bağlanır',
-                        style: const TextStyle(fontSize: 13, color: Color(0xFF94A3B8)),
-                      ),
-                    ],
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(10),
+                  child: Container(
+                    height: 200,
+                    width: double.infinity,
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF080D1A),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: const Color(0xFF223861)),
+                    ),
+                    child: state.isOnline
+                        ? Image.network(
+                            snapUrl,
+                            fit: BoxFit.contain,
+                            gaplessPlayback: true,
+                            errorBuilder: (_, _, _) => _livePlaceholder(state),
+                          )
+                        : _livePlaceholder(state),
                   ),
                 ),
               ],
@@ -258,6 +294,23 @@ class _LiveMonitorTab extends StatelessWidget {
             ),
           ),
         ],
+      ],
+    );
+  }
+
+  Widget _livePlaceholder(GokboruState state) {
+    return Column(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        const Icon(Icons.videocam_rounded, size: 42, color: Color(0xFF00E5FF)),
+        const SizedBox(height: 8),
+        Text(
+          state.isOnline
+              ? (state.connectionMsg.isNotEmpty ? state.connectionMsg : 'Canlı Telemetri Bağlantısı Kuruldu')
+              : 'gokboru_panel.py başlatıldığında yayın bağlanır',
+          style: const TextStyle(fontSize: 13, color: Color(0xFF94A3B8)),
+          textAlign: TextAlign.center,
+        ),
       ],
     );
   }
@@ -427,7 +480,11 @@ class _ViolationCard extends StatelessWidget {
                   Expanded(
                     child: FilledButton(
                       onPressed: () => context.read<GokboruBloc>().add(VerifyViolationEvent(event.id, 'confirmed')),
-                      child: Text(event.status == 'confirmed' ? '✓ Onaylandı' : 'İhlali Doğrula'),
+                      child: Text(
+                        event.status == 'dispatched'
+                            ? '✓ Devriyede'
+                            : (event.status == 'confirmed' ? '✓ Onaylandı' : 'İhlali Doğrula'),
+                      ),
                     ),
                   ),
                 ],

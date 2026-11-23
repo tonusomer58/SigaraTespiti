@@ -1,27 +1,35 @@
-import os
-import sys
-import pptx
-from pptx.util import Inches, Pt
-from pptx.dml.color import RGBColor
-from pptx.enum.text import PP_ALIGN
-from pptx.enum.shapes import MSO_SHAPE
+# -*- coding: utf-8 -*-
+"""
+GÖKBÖRÜ AI — Ders Sunumu Üretici (20 İçerik Slaydı + 2 Örnek Video Slaydı = 22 Slayt)
+Gerçek Stage 5 metrikleri, modüler backend/akış/bildirim mimarisi,
+React SOC konsolu, Flutter mobil uygulaması ve E2E test sonuçlarıyla birebir uyumludur.
+"""
 
-# --- COLOR PALETTE DEFINITIONS ---
-C_DARK_BG       = RGBColor(11, 19, 43)     # #0B132B Deep Tech Navy
-C_CARD_BG       = RGBColor(24, 33, 58)     # #18213A Dark Slate Card
-C_CARD_BG_ALT   = RGBColor(18, 25, 44)     # #12192C Darker Slate
+import os
+import pptx
+from PIL import Image as PILImage
+from pptx.dml.color import RGBColor
+from pptx.enum.shapes import MSO_SHAPE
+from pptx.enum.text import PP_ALIGN, MSO_ANCHOR
+from pptx.util import Inches, Pt
+
+# --- RENK PALETİ (Koyu Modern SOC Teması — Yüksek Projeksiyon Kontrastı) ---
+C_DARK_BG       = RGBColor(11, 19, 43)     # #0B132B Deep Navy
+C_CARD_BG       = RGBColor(20, 30, 56)     # #141E38 Card Navy
+C_CARD_BG_ALT   = RGBColor(15, 23, 42)     # #0F172A Slate
 C_CYAN_ACCENT   = RGBColor(0, 229, 255)    # #00E5FF Electric Cyan
-C_ORANGE_ACCENT = RGBColor(255, 107, 53)   # #FF6B35 Alert Coral
+C_ORANGE_ACCENT = RGBColor(255, 138, 61)   # #FF8A3D Coral/Amber
 C_GREEN_ACCENT  = RGBColor(0, 245, 212)    # #00F5D4 Neon Emerald
-C_PURPLE_ACCENT = RGBColor(168, 85, 247)   # #A855F7 Purple Accent
-C_TEXT_WHITE    = RGBColor(255, 255, 255)  # Crisp White
-C_TEXT_MUTED    = RGBColor(148, 163, 184)  # Slate Gray Text
-C_BORDER_SUBTLE = RGBColor(45, 60, 95)     # Card Border
-C_BORDER_CYAN   = RGBColor(0, 229, 255)    # Card Border Cyan Highlight
+C_PURPLE_ACCENT = RGBColor(192, 132, 252)  # #C084FC Soft Purple
+C_RED_ACCENT    = RGBColor(248, 113, 113)  # #F87171 Alert Red
+C_TEXT_WHITE    = RGBColor(248, 250, 252)  # Crisp White
+C_TEXT_MUTED    = RGBColor(214, 224, 238)  # Bright Readable Slate
+C_BORDER_SUBTLE = RGBColor(55, 78, 122)    # Clear Card Border
 
 FONT_HEADING = "Segoe UI"
 FONT_BODY    = "Segoe UI"
-TOTAL_SLIDES = 20
+TOTAL_SLIDES = 22
+
 
 def create_presentation():
     prs = pptx.Presentation()
@@ -29,41 +37,41 @@ def create_presentation():
     prs.slide_height = Inches(7.5)
     blank_layout = prs.slide_layouts[6]
 
-    # --- HELPER: Set Dark Slide Background ---
-    def set_slide_background(slide, color=C_DARK_BG):
+    def set_bg(slide, color=C_DARK_BG):
         bg = slide.shapes.add_shape(MSO_SHAPE.RECTANGLE, Inches(0), Inches(0), Inches(13.333), Inches(7.5))
         bg.fill.solid()
         bg.fill.fore_color.rgb = color
         bg.line.fill.background()
         return bg
 
-    # --- HELPER: Slide Header (Responsive & Clean) ---
     def add_header(slide, category, title, subtitle=None):
-        pill = slide.shapes.add_shape(MSO_SHAPE.ROUNDED_RECTANGLE, Inches(0.8), Inches(0.38), Inches(3.4), Inches(0.32))
-        pill.adjustments[0] = 0.25
+        pill_w = min(9.2, max(3.8, len(category) * 0.135 + 0.6))
+        pill = slide.shapes.add_shape(MSO_SHAPE.ROUNDED_RECTANGLE, Inches(0.75), Inches(0.28), Inches(pill_w), Inches(0.34))
+        pill.adjustments[0] = 0.35
         pill.fill.solid()
         pill.fill.fore_color.rgb = C_CARD_BG
         pill.line.color.rgb = C_CYAN_ACCENT
-        pill.line.width = Pt(1)
-        tf_pill = pill.text_frame
-        tf_pill.word_wrap = True
-        tf_pill.margin_top = tf_pill.margin_bottom = 0
-        p_pill = tf_pill.paragraphs[0]
-        p_pill.text = category.upper()
-        p_pill.font.name = FONT_HEADING
-        p_pill.font.size = Pt(9.5)
-        p_pill.font.bold = True
-        p_pill.font.color.rgb = C_CYAN_ACCENT
-        p_pill.alignment = PP_ALIGN.CENTER
+        pill.line.width = Pt(1.2)
+        tf_p = pill.text_frame
+        tf_p.word_wrap = False
+        tf_p.margin_top = tf_p.margin_bottom = 0
+        tf_p.vertical_anchor = MSO_ANCHOR.MIDDLE
+        pp = tf_p.paragraphs[0]
+        pp.text = category.upper()
+        pp.font.name = FONT_HEADING
+        pp.font.size = Pt(10.5)
+        pp.font.bold = True
+        pp.font.color.rgb = C_CYAN_ACCENT
+        pp.alignment = PP_ALIGN.CENTER
 
-        title_box = slide.shapes.add_textbox(Inches(0.8), Inches(0.74), Inches(11.733), Inches(0.8))
+        title_box = slide.shapes.add_textbox(Inches(0.75), Inches(0.68), Inches(11.833), Inches(0.90))
         tf = title_box.text_frame
         tf.word_wrap = True
         tf.margin_left = tf.margin_top = tf.margin_right = tf.margin_bottom = 0
         p = tf.paragraphs[0]
         p.text = title
         p.font.name = FONT_HEADING
-        p.font.size = Pt(20)
+        p.font.size = Pt(24)
         p.font.bold = True
         p.font.color.rgb = C_TEXT_WHITE
 
@@ -72,1065 +80,1106 @@ def create_presentation():
             p2.space_before = Pt(3)
             p2.text = subtitle
             p2.font.name = FONT_BODY
-            p2.font.size = Pt(10.5)
+            p2.font.size = Pt(13)
             p2.font.color.rgb = C_TEXT_MUTED
 
-        line = slide.shapes.add_shape(MSO_SHAPE.RECTANGLE, Inches(0.8), Inches(1.58), Inches(11.733), Inches(0.02))
+        line = slide.shapes.add_shape(MSO_SHAPE.RECTANGLE, Inches(0.75), Inches(1.62), Inches(11.833), Inches(0.02))
         line.fill.solid()
         line.fill.fore_color.rgb = C_BORDER_SUBTLE
         line.line.fill.background()
 
-    # --- HELPER: Slide Footer (Non-overlapping) ---
-    def add_footer(slide, current_slide, total_slides=TOTAL_SLIDES):
-        footer_box = slide.shapes.add_textbox(Inches(0.8), Inches(7.05), Inches(10.0), Inches(0.32))
-        tf = footer_box.text_frame
-        tf.word_wrap = True
+    def add_footer(slide, idx):
+        fb = slide.shapes.add_textbox(Inches(0.75), Inches(7.04), Inches(10.5), Inches(0.32))
+        tf = fb.text_frame
         tf.margin_left = tf.margin_top = tf.margin_right = tf.margin_bottom = 0
         p = tf.paragraphs[0]
-        p.text = "GÖKBÖRÜ TAKIMI  |  Tütün Kullanımı Erken Uyarı Sistemi"
+        p.text = "GÖKBÖRÜ TAKIMI  |  Gerçek Zamanlı Tütün Tespiti ve Erken Uyarı Sistemi"
         p.font.name = FONT_BODY
-        p.font.size = Pt(9)
-        p.font.color.rgb = C_TEXT_MUTED
+        p.font.size = Pt(10.5)
+        p.font.color.rgb = RGBColor(168, 182, 204)
 
-        num_box = slide.shapes.add_textbox(Inches(11.2), Inches(7.05), Inches(1.333), Inches(0.32))
-        tf_num = num_box.text_frame
-        tf_num.word_wrap = True
-        tf_num.margin_left = tf_num.margin_top = tf_num.margin_right = tf_num.margin_bottom = 0
-        p_num = tf_num.paragraphs[0]
-        p_num.text = f"{current_slide} / {total_slides}"
-        p_num.font.name = FONT_HEADING
-        p_num.font.size = Pt(9.5)
-        p_num.font.bold = True
-        p_num.font.color.rgb = C_CYAN_ACCENT
-        p_num.alignment = PP_ALIGN.RIGHT
+        nb = slide.shapes.add_textbox(Inches(11.25), Inches(7.04), Inches(1.333), Inches(0.32))
+        tn = nb.text_frame
+        tn.margin_left = tn.margin_top = tn.margin_right = tn.margin_bottom = 0
+        pn = tn.paragraphs[0]
+        pn.text = f"{idx} / {TOTAL_SLIDES}"
+        pn.font.name = FONT_HEADING
+        pn.font.size = Pt(11)
+        pn.font.bold = True
+        pn.font.color.rgb = C_CYAN_ACCENT
+        pn.alignment = PP_ALIGN.RIGHT
 
-    # --- HELPER: Modern Card Creator ---
-    def add_card(slide, left, top, width, height, title=None, body_lines=None, border_color=C_BORDER_SUBTLE, bg_color=C_CARD_BG, title_color=C_CYAN_ACCENT):
+    def add_card(
+        slide, left, top, width, height,
+        title=None, body_lines=None,
+        border_color=C_BORDER_SUBTLE, bg_color=C_CARD_BG,
+        title_color=C_CYAN_ACCENT, font_size=14.5, title_size=16.0, space_pt=7.0,
+    ):
         card = slide.shapes.add_shape(MSO_SHAPE.ROUNDED_RECTANGLE, left, top, width, height)
         card.adjustments[0] = 0.04 if width.inches > 4.5 else 0.06
         card.fill.solid()
         card.fill.fore_color.rgb = bg_color
         card.line.color.rgb = border_color
-        card.line.width = Pt(1.2)
+        card.line.width = Pt(1.4)
 
         tf = card.text_frame
         tf.word_wrap = True
+        tf.vertical_anchor = MSO_ANCHOR.TOP
         tf.margin_left = Inches(0.22)
         tf.margin_right = Inches(0.22)
-        tf.margin_top = Inches(0.18)
-        tf.margin_bottom = Inches(0.15)
+        tf.margin_top = Inches(0.20)
+        tf.margin_bottom = Inches(0.14)
 
         has_content = False
         if title:
             p = tf.paragraphs[0]
             p.text = title
             p.font.name = FONT_HEADING
-            p.font.size = Pt(12)
+            p.font.size = Pt(title_size)
             p.font.bold = True
             p.font.color.rgb = title_color
-            p.space_after = Pt(4)
+            p.space_after = Pt(8)
             has_content = True
 
         if body_lines:
             for i, line_text in enumerate(body_lines):
-                if not has_content and i == 0:
-                    p = tf.paragraphs[0]
+                p = tf.paragraphs[0] if (not has_content and i == 0) else tf.add_paragraph()
+                if has_content or i > 0:
+                    p.space_before = Pt(space_pt if line_text else 2.0)
+
+                cpos = line_text.find(": ")
+                if 0 < cpos <= 46 and (line_text.startswith(("• ", "★ ", "1. ", "2. ", "3. ", "4. ", "5. ", "İP-", "R1", "R2", "R3", "R4")) or " | " in line_text[:cpos]):
+                    r_bold = p.add_run()
+                    r_bold.text = line_text[: cpos + 2]
+                    r_bold.font.name = FONT_BODY
+                    r_bold.font.size = Pt(font_size)
+                    r_bold.font.bold = True
+                    r_bold.font.color.rgb = title_color if line_text.startswith("★") else C_TEXT_WHITE
+
+                    r_rest = p.add_run()
+                    r_rest.text = line_text[cpos + 2 :]
+                    r_rest.font.name = FONT_BODY
+                    r_rest.font.size = Pt(font_size)
+                    r_rest.font.bold = False
+                    r_rest.font.color.rgb = C_TEXT_MUTED
                 else:
-                    p = tf.add_paragraph()
-                    p.space_before = Pt(2.5)
-                p.text = line_text
-                p.font.name = FONT_BODY
-                p.font.size = Pt(9.5)
-                if line_text.startswith("★") or line_text.startswith("• 1") or line_text.startswith("• 2") or line_text.startswith("1.") or line_text.startswith("2.") or line_text.startswith("3.") or line_text.startswith("4."):
-                    p.font.color.rgb = C_TEXT_WHITE
-                    p.font.bold = True
-                elif line_text.startswith("•"):
-                    p.font.color.rgb = C_TEXT_WHITE
-                else:
-                    p.font.color.rgb = C_TEXT_MUTED
+                    p.text = line_text
+                    p.font.name = FONT_BODY
+                    p.font.size = Pt(font_size)
+                    if line_text.startswith(("★", "[", "1.", "2.", "3.", "4.", "5.")):
+                        p.font.color.rgb = C_TEXT_WHITE
+                        p.font.bold = True
+                    elif line_text.startswith("•"):
+                        p.font.color.rgb = C_TEXT_WHITE
+                    else:
+                        p.font.color.rgb = C_TEXT_MUTED
                 has_content = True
         return card
 
+    def add_fitted_picture(slide, img_path, left, top, max_w, max_h, border_color=None):
+        if not os.path.exists(img_path):
+            return None
+        with PILImage.open(img_path) as im:
+            iw, ih = im.size
+        box_w = max_w.inches
+        box_h = max_h.inches
+        scale = min(box_w / max(1, iw), box_h / max(1, ih))
+        draw_w = iw * scale
+        draw_h = ih * scale
+        pos_x = left.inches + (box_w - draw_w) / 2.0
+        pos_y = top.inches + (box_h - draw_h) / 2.0
+        if border_color is not None:
+            frame = slide.shapes.add_shape(
+                MSO_SHAPE.ROUNDED_RECTANGLE,
+                Inches(pos_x - 0.03),
+                Inches(pos_y - 0.03),
+                Inches(draw_w + 0.06),
+                Inches(draw_h + 0.06),
+            )
+            frame.adjustments[0] = 0.02
+            frame.fill.solid()
+            frame.fill.fore_color.rgb = C_CARD_BG_ALT
+            frame.line.color.rgb = border_color
+            frame.line.width = Pt(1.2)
+        return slide.shapes.add_picture(img_path, Inches(pos_x), Inches(pos_y), width=Inches(draw_w), height=Inches(draw_h))
+
     # =========================================================================
-    # SLIDE 1: KAPAK (HERO / TITLE)
+    # SLIDE 1: KAPAK
     # =========================================================================
     s1 = prs.slides.add_slide(blank_layout)
-    set_slide_background(s1, C_DARK_BG)
+    set_bg(s1, C_DARK_BG)
     if os.path.exists("presentation_assets/ai_hero_soc.jpg"):
         s1.shapes.add_picture("presentation_assets/ai_hero_soc.jpg", Inches(0), Inches(0), width=Inches(13.333), height=Inches(7.5))
 
-    title_card = s1.shapes.add_shape(MSO_SHAPE.ROUNDED_RECTANGLE, Inches(0.8), Inches(0.75), Inches(11.733), Inches(3.4))
-    title_card.adjustments[0] = 0.035
-    title_card.fill.solid()
-    title_card.fill.fore_color.rgb = C_DARK_BG
-    title_card.line.color.rgb = C_CYAN_ACCENT
-    title_card.line.width = Pt(1.5)
+    hero = s1.shapes.add_shape(MSO_SHAPE.ROUNDED_RECTANGLE, Inches(0.75), Inches(0.65), Inches(11.833), Inches(3.55))
+    hero.adjustments[0] = 0.035
+    hero.fill.solid()
+    hero.fill.fore_color.rgb = C_DARK_BG
+    hero.line.color.rgb = C_CYAN_ACCENT
+    hero.line.width = Pt(1.8)
+    htf = hero.text_frame
+    htf.word_wrap = True
+    htf.margin_left = htf.margin_right = Inches(0.5)
+    htf.margin_top = Inches(0.35)
 
-    tf = title_card.text_frame
-    tf.word_wrap = True
-    tf.margin_left = Inches(0.5)
-    tf.margin_right = Inches(0.5)
-    tf.margin_top = Inches(0.4)
-    tf.margin_bottom = Inches(0.3)
-
-    p0 = tf.paragraphs[0]
-    p0.text = "YAZILIM ANALİZİ VE TASARIMI DERSİ  •  GÖKBÖRÜ TAKIMI"
+    p0 = htf.paragraphs[0]
+    p0.text = "YAZILIM ANALİZİ VE TASARIMI DERSİ PROJE SUNUMU  •  GÖKBÖRÜ TAKIMI"
     p0.font.name = FONT_HEADING
-    p0.font.size = Pt(12)
+    p0.font.size = Pt(14)
     p0.font.bold = True
     p0.font.color.rgb = C_CYAN_ACCENT
 
-    p1 = tf.add_paragraph()
-    p1.space_before = Pt(10)
-    p1.text = "Kamusal ve Kapalı Alanlarda Derin Öğrenme Tabanlı\nGerçek Zamanlı Tütün Kullanımı Tespiti ve Erken Uyarı Sistemi"
+    p1 = htf.add_paragraph()
+    p1.space_before = Pt(12)
+    p1.text = "Kamusal ve Kapalı Alanlarda Derin Öğrenme Tabanlı\nGerçek Zamanlı Tütün Tespiti ve Erken Uyarı Sistemi"
     p1.font.name = FONT_HEADING
-    p1.font.size = Pt(24)
+    p1.font.size = Pt(27)
     p1.font.bold = True
     p1.font.color.rgb = C_TEXT_WHITE
 
-    p2 = tf.add_paragraph()
-    p2.space_before = Pt(10)
-    p2.text = "YOLOv8/v11  •  ByteTrack  •  Göreceli Y Filtresi  •  TensorRT FP16  •  MediaMTX WebRTC  •  FastAPI  •  Flutter"
+    p2 = htf.add_paragraph()
+    p2.space_before = Pt(14)
+    p2.text = "YOLO11m (Stage 5)  •  ByteTrack  •  Göreceli-Y Filtresi  •  FastAPI & MediaMTX  •  React SOC  •  Flutter"
     p2.font.name = FONT_BODY
-    p2.font.size = Pt(11)
+    p2.font.size = Pt(13.5)
+    p2.font.bold = True
     p2.font.color.rgb = C_GREEN_ACCENT
 
-    # 4 Dedicated Member Cards below (Non-overlapping, perfectly centered)
-    members_data = [
-        ("Ömer Tonus", "Proje Yürütücüsü", "Görüntü İşleme & AI Lead", "YOLOv11 & Derin Öğrenme", C_CYAN_ACCENT),
-        ("Melih Başaran", "Araştırmacı", "Backend & Stream Lead", "FastAPI & WebRTC Proxy", C_GREEN_ACCENT),
-        ("Emirhan Koç", "Araştırmacı", "Web Yönetim Paneli Lead", "React.js & Çoklu Kamera", C_ORANGE_ACCENT),
-        ("Burak Akdemir", "Araştırmacı", "Mobil Uygulama & FCM Lead", "Flutter & FCM Fotoğraflı Alarm", C_PURPLE_ACCENT)
+    members = [
+        ("Ömer Tonus", "Proje Yürütücüsü & AI Lead", "[İP-1 & İP-2]", "YOLO11 Stage 5, Göreceli-Y & ByteTrack", C_CYAN_ACCENT),
+        ("Melih Başaran", "Backend & Stream Lead", "[İP-3 & İP-4]", "FastAPI, MediaMTX, TensorRT & Bildirim", C_GREEN_ACCENT),
+        ("Emirhan Koç", "Web Yönetim Paneli Lead", "[İP-5]", "React SOC Konsolu & Akıllı Başlatıcı", C_ORANGE_ACCENT),
+        ("Burak Akdemir", "Mobil Uygulama Lead", "[İP-6]", "Flutter Saha Uygulaması & /mobile", C_PURPLE_ACCENT),
     ]
-
-    for idx, (m_name, m_sub, m_role, m_focus, m_col) in enumerate(members_data):
-        left = Inches(0.8 + idx * 2.98)
-        top = Inches(4.55)
-        width = Inches(2.8)
-        height = Inches(2.25)
-
-        m_card = s1.shapes.add_shape(MSO_SHAPE.ROUNDED_RECTANGLE, left, top, width, height)
-        m_card.adjustments[0] = 0.06
-        m_card.fill.solid()
-        m_card.fill.fore_color.rgb = C_CARD_BG
-        m_card.line.color.rgb = m_col
-        m_card.line.width = Pt(1.5)
-
-        mtf = m_card.text_frame
-        mtf.word_wrap = True
-        mtf.margin_left = Inches(0.2)
-        mtf.margin_right = Inches(0.2)
-        mtf.margin_top = Inches(0.22)
-        mtf.margin_bottom = Inches(0.15)
-
-        mp0 = mtf.paragraphs[0]
-        mp0.text = m_name
-        mp0.font.name = FONT_HEADING
-        mp0.font.size = Pt(13)
-        mp0.font.bold = True
-        mp0.font.color.rgb = C_TEXT_WHITE
-
-        mp1 = mtf.add_paragraph()
-        mp1.space_before = Pt(3)
-        mp1.text = m_sub
-        mp1.font.name = FONT_HEADING
-        mp1.font.size = Pt(10)
-        mp1.font.bold = True
-        mp1.font.color.rgb = m_col
-
-        mp2 = mtf.add_paragraph()
-        mp2.space_before = Pt(4)
-        mp2.text = m_role
-        mp2.font.name = FONT_BODY
-        mp2.font.size = Pt(9.5)
-        mp2.font.color.rgb = C_TEXT_MUTED
-
-        mp3 = mtf.add_paragraph()
-        mp3.space_before = Pt(6)
-        mp3.text = m_focus
-        mp3.font.name = FONT_BODY
-        mp3.font.size = Pt(9)
-        mp3.font.bold = True
-        mp3.font.color.rgb = C_TEXT_WHITE
-
+    for idx, (m_name, m_role, m_ip, m_focus, m_col) in enumerate(members):
+        add_card(
+            s1, Inches(0.75 + idx * 3.01), Inches(4.48), Inches(2.80), Inches(2.35),
+            title=m_name,
+            body_lines=[m_role, m_ip, m_focus],
+            border_color=m_col,
+            title_color=m_col,
+            font_size=12.8,
+            title_size=16.5,
+            space_pt=6.0,
+        )
     add_footer(s1, 1)
 
     # =========================================================================
-    # SLIDE 2: PROBLEM TANIMI VE ENDÜSTRİYEL RİSKLER
+    # SLIDE 2: PROBLEM TANIMI VE ENDÜSTRİYEL / YASAL İHTİYAÇ
     # =========================================================================
     s2 = prs.slides.add_slide(blank_layout)
-    set_slide_background(s2, C_DARK_BG)
-    add_header(s2, "BÖLÜM 1: PROBLEM TANIMI", 
-               "Kapalı ve Kamusal Alanlarda Tütün Tüketimi ve Endüstriyel Yangın Riskleri", 
-               "4207 sayılı yasanın yaptırım açmazı, halk sağlığı tehditleri ve yanıcı tesislerdeki sıfır tolerans ihtiyacı")
-
-    add_card(s2, Inches(0.8), Inches(1.85), Inches(5.7), Inches(5.0),
-             title="Yasal Mevzuat ve Saha Denetim Krizleri",
-             body_lines=[
-                 "• 4207 ve 5727 Sayılı Kanunlar:",
-                 "  Eğitim kurumları, hastaneler, AVM'ler ve kamu binalarında kapalı alanda tütün tüketimi kesin olarak yasaktır.",
-                 "",
-                 "• Fiziksel Güvenlik & Denetim Kısıtları:",
-                 "  Geniş kampüslerde insan devriyeleriyle 7/24 kesintisiz gözetim imkânsızdır; ihlaller kör noktalarda kalır.",
-                 "",
-                 "• Pasif İçicilik ve Halk Sağlığı Tehdidi:",
-                 "  Kapalı alanlarda havalandırma yoluyla yayılan duman, yüzlerce bireyin sağlığını doğrudan tehdit etmektedir.",
-                 "",
-                 "★ %82 Cezai Yaptırım Boşluğu:",
-                 "  Mevcut denetim raporlarına göre kapalı alandaki ihlallerin %82'si ya tespit edilememekte ya da saatler sonra fark edilmektedir.",
-                 "",
-                 "★ 2.4 Dakika Ortalama Tüketim Süresi:",
-                 "  Sigaranın tüketilip bitmesi 2-3 dakika sürerken güvenlik personelinin ihbara intikali ortalama 8-12 dakika sürmektedir."
-             ], border_color=C_CYAN_ACCENT)
-
-    add_card(s2, Inches(6.8), Inches(1.85), Inches(5.7), Inches(2.2),
-             title="Endüstriyel Tesislerde Yangın ve Patlama Riski",
-             body_lines=[
-                 "• Petrokimya, Rafineri ve Kimyasal Tesisler:",
-                 "  Uçucu gazların ve ATEX zonlarının bulunduğu kritik sahalarda tek bir kıvılcım devasa patlamalara neden olur.",
-                 "",
-                 "• Lojistik Depolar & Üretim Hatları:",
-                 "  Kör noktalarda gizlice yakılan sigaralar endüstriyel yangın istatistiklerinde ilk 3 sebep arasında yer almaktadır.",
-                 "",
-                 "★ Hedef: Tesis içinde sigara ateşlendiği an 'Sıfırıncı Saniyede' güvenlik amirinin telefonuna fotoğraflı uyarı düşürmek."
-             ], border_color=C_ORANGE_ACCENT)
-
-    if os.path.exists("presentation_assets/ai_industrial_fire.jpg"):
-        s2.shapes.add_picture("presentation_assets/ai_industrial_fire.jpg", Inches(6.8), Inches(4.20), width=Inches(5.7), height=Inches(2.65))
-
+    set_bg(s2, C_DARK_BG)
+    add_header(
+        s2, "BÖLÜM 1: PROBLEM VE GEREKÇE",
+        "Kapalı ve Kamusal Alanlarda Tütün Tespiti İhtiyacı",
+        "Mevzuat boşluğu, kısa tüketim süresi ve endüstriyel tesislerdeki yangın tehdidi",
+    )
+    add_card(
+        s2, Inches(0.75), Inches(1.82), Inches(5.75), Inches(5.00),
+        title="Saha Denetim Açmazı ve Mevzuat",
+        body_lines=[
+            "• 4207 & 5727 Sayılı Kanunlar: Hastane, okul, AVM ve kamu binalarında tütün tüketimi yasaktır.",
+            "• Geç Müdahale Sorunu: Sigara içimi 2–3 dk sürerken güvenlik ihbara geç ulaşır.",
+            "• Duman Sensörü Kısıtı: Yüksek tavanlarda duman dağılır, kimlik kanıtı oluşmaz.",
+            "★ Temel Amaç: Anlık görsel tespit ile yüksek çözünürlüklü dijital kanıt üretmek.",
+        ],
+        border_color=C_CYAN_ACCENT,
+        font_size=14.8,
+        space_pt=11.0,
+    )
+    add_card(
+        s2, Inches(6.80), Inches(1.82), Inches(5.78), Inches(2.25),
+        title="Endüstriyel Tesisler ve İSG Riski",
+        body_lines=[
+            "• Yanıcı ve Kimyasal Alanlar: Kör noktadaki tek bir sigara yangın/patlama riski doğurur.",
+            "• Mevcut CCTV Dönüşümü: Ek sensör maliyeti olmadan kameralara yapay zekâ kazandırılır.",
+        ],
+        border_color=C_ORANGE_ACCENT,
+        title_color=C_ORANGE_ACCENT,
+        font_size=14.2,
+        space_pt=8.0,
+    )
+    add_fitted_picture(s2, "presentation_assets/ai_industrial_fire.jpg", Inches(6.80), Inches(4.22), Inches(5.78), Inches(2.60), border_color=C_BORDER_SUBTLE)
     add_footer(s2, 2)
 
     # =========================================================================
-    # SLIDE 3: TEKNOLOJİK AÇMAZ VE BİLGİSAYARLI GÖRÜ KISITLARI
+    # SLIDE 3: TEKNOLOJİK ZORLUKLAR VE GÖKBÖRÜ HİPOTEZİ
     # =========================================================================
     s3 = prs.slides.add_slide(blank_layout)
-    set_slide_background(s3, C_DARK_BG)
-    add_header(s3, "BÖLÜM 1: TEKNOLOJİK AÇMAZ", 
-               "Mevcut Algılama Yöntemleri ve Bilgisayarlı Görü Zorlukları", 
-               "Konvansiyonel duman dedektörlerinin gecikmesi ve klasik modellerin yalancı pozitif (FP) çıkmazı")
-
-    add_card(s3, Inches(0.8), Inches(1.85), Inches(5.7), Inches(5.0),
-             title="Konvansiyonel Çözümlerin Yapısal Yetersizlikleri",
-             body_lines=[
-                 "• Optik Duman Dedektörleri:",
-                 "  Yüksek tavanlı depolarda veya hava akımı olan koridorlarda dumanın tavana ulaşması 3-5 dakika sürer; yangın veya ihlal çoktan başlamıştır.",
-                 "",
-                 "• Fiziksel Güvenlik ve İnsan Yorgunluğu:",
-                 "  İnsan dikkat süresi 20 dakika sonra %50 düşer. Güvenlik personeli onlarca kamerayı aynı anda izleyemez.",
-                 "",
-                 "• Klasik Hareket Algılama (Motion Detection):",
-                 "  Basit piksel farkı algoritmaları ışık oynamaları ve yürüyen insan gölgelerinde sahte alarmlar üretir.",
-                 "",
-                 "★ Hukuki Delil Eksikliği:",
-                 "  Geleneksel sistemlerde olay anı kaydedilip fotoğraflı tutanak oluşturulamadığı için cezai süreç işletilemez."
-             ], border_color=C_CYAN_ACCENT)
-
-    add_card(s3, Inches(6.8), Inches(1.85), Inches(5.7), Inches(2.3),
-             title="Bilgisayarlı Görüde Yalancı Pozitif (FP) Paradoksu",
-             body_lines=[
-                 "• Sönmüş Zemin İzmaritleri:",
-                 "  Standart nesne tespit modelleri yerdeki izmariti her karede algılayarak sahte alarmlar üretir.",
-                 "",
-                 "• El-Ağız Hareketi Yanılsamaları:",
-                 "  Beyaz tükenmez kalem, kulaklık kablosu, kürdan veya çene kaşıma gibi eylemler tek karede sigara sanılır.",
-                 "",
-                 "★ Alarm Yorgunluğu (Alert Fatigue):",
-                 "  Günde yüzlerce yanlış alarm üreten sistemler operatörler tarafından kapatılır."
-             ], border_color=C_ORANGE_ACCENT)
-
-    if os.path.exists("presentation_assets/ai_cctv_smoking.jpg"):
-        s3.shapes.add_picture("presentation_assets/ai_cctv_smoking.jpg", Inches(6.8), Inches(4.30), width=Inches(5.7), height=Inches(2.55))
-
+    set_bg(s3, C_DARK_BG)
+    add_header(
+        s3, "BÖLÜM 1: TEKNİK ÇÖZÜM VE ÖZGÜN DEĞER",
+        "Klasik Modellerin Yanılgısı ve GÖKBÖRÜ Çözümü",
+        "Sahadaki yanlış alarmları uzamsal ve zamansal filtrelerle ortadan kaldırmak",
+    )
+    add_card(
+        s3, Inches(0.75), Inches(1.82), Inches(5.75), Inches(5.00),
+        title="Standart Modeller Neden Yanılır?",
+        body_lines=[
+            "• Zemin İzmaritleri: Sadece sigara arayan modeller yerdeki izmarite sürekli sahte alarm üretir.",
+            "• Benzer Çeldiriciler: Yüze yakın telefon, kalem, kahve bardağı ve IR parlamalar sigara sanılır.",
+            "• Kalabalık Karmaşası: Yan yana yürüyen yayalarda gerçek içiciyi ayırt etmek zordur.",
+            "★ Alarm Yorgunluğu: Sürekli yanlış uyarı veren sistemler operatörlerce kapatılır.",
+        ],
+        border_color=C_ORANGE_ACCENT,
+        title_color=C_ORANGE_ACCENT,
+        font_size=14.5,
+        space_pt=10.5,
+    )
+    add_card(
+        s3, Inches(6.80), Inches(1.82), Inches(5.78), Inches(5.00),
+        title="GÖKBÖRÜ Çift Aşamalı Çözüm",
+        body_lines=[
+            "1. Çift Sınıflı YOLO11m: İnsan ve sigarayı 800px detayında gece/IR verisiyle birlikte tanır.",
+            "2. Göreceli-Y + 1-to-1 Eşleme: Ayak/zemin bölgesini eler, sigarayı tek sahibine bağlar.",
+            "3. ByteTrack + 10 Kare FSM: Anlık paraziti eler, 60 sn spam korumasıyla kesin alarm üretir.",
+            "★ 532 Test Görseli Sonucu: %98.7 Alarm Keskinliği  |  %1.07 Yanlış Alarm.",
+        ],
+        border_color=C_GREEN_ACCENT,
+        title_color=C_GREEN_ACCENT,
+        font_size=14.5,
+        space_pt=10.5,
+    )
     add_footer(s3, 3)
 
     # =========================================================================
-    # SLIDE 4: GÖKBÖRÜ ÇÖZÜMÜ VE BİLİMSEL ÖZGÜN DEĞER
+    # SLIDE 4: SİSTEM NASIL ÇALIŞIR? — SADE 4 ADIMLI AKIŞ
     # =========================================================================
     s4 = prs.slides.add_slide(blank_layout)
-    set_slide_background(s4, C_DARK_BG)
-    add_header(s4, "BÖLÜM 1: ÇÖZÜM VE ÖZGÜN DEĞER", 
-               "GÖKBÖRÜ Çözüm Yaklaşımı, Temel Hipotez ve Özgün Değer", 
-               "Mevcut CCTV kameralarını akıllandıran uzamsal-zamansal hibrit süzgeç mimarisi")
+    set_bg(s4, C_DARK_BG)
+    add_header(
+        s4, "BÖLÜM 2: SİSTEM MİMARİSİ",
+        "Sistem Nasıl Çalışır? — 4 Adımlı Akış",
+        "Kameradan görüntü alınır, yapay zekâ doğrular, sunucu kanıtlar ve ekibe anında bildirir",
+    )
 
-    add_card(s4, Inches(0.8), Inches(1.85), Inches(5.7), Inches(5.0),
-             title="Temel Hipotezimiz (Hypothesis)",
-             body_lines=[
-                 "\"Güvenlik kameralarından alınan video akışlarında, yalnızca nesne tespit modellerine bağımlı kalmak yerine;",
-                 "",
-                 "1. İnsan kutusu ile sigara kutusu arasındaki mekânsal kapsama (Göreceli Y Yüksekliği) filtresi,",
-                 "",
-                 "2. ByteTrack tabanlı kimlik sürekliliği ve 10 ardışık kare zamansal doğrulama mekanizması,",
-                 "",
-                 "birlikte uygulandığında; sistemin yanlış alarm (false-positive) oranı %92'nin üzerinde azalırken, uçtan uca bildirim süresi 1 saniyenin altında kalacaktır.\"",
-                 "",
-                 "★ Bu hipotez, literatürdeki 'yalnızca yüz algılama' veya 'yalnızca izmarit tespiti' yapan kısıtlı yaklaşımları tamamen aşmaktadır."
-             ], border_color=C_CYAN_ACCENT)
+    arch_steps = [
+        (
+            "1. Görüntü Alımı",
+            C_CYAN_ACCENT,
+            [
+                "• Mevcut CCTV (RTSP)",
+                "• Telefon Kamerası",
+                "• Dahili WebCam",
+                "• Kayıtlı Video",
+                "★ Her kaynaktan canlı görüntü alınır.",
+            ],
+        ),
+        (
+            "2. Yapay Zekâ",
+            C_GREEN_ACCENT,
+            [
+                "• Kişi + Sigara Tespiti (YOLO11m)",
+                "• İzmarit Eleme (Göreceli-Y)",
+                "• 10 Kare Onayı (ByteTrack)",
+                "★ Sadece gerçek içici doğrulanır.",
+            ],
+        ),
+        (
+            "3. Sunucu & Kayıt",
+            C_ORANGE_ACCENT,
+            [
+                "• Veritabanı Kaydı (FastAPI + DB)",
+                "• Otomatik MP4 Delil Klibi",
+                "• Suçlu Portre Kırpımı",
+                "★ Kanıt paketi anında arşivlenir.",
+            ],
+        ),
+        (
+            "4. Anlık Uyarı",
+            C_PURPLE_ACCENT,
+            [
+                "• Web SOC Paneli (Canlı Alarm)",
+                "• Mobil Uygulama (Kilit Ekranı)",
+                "• Telegram Bot (Tek Tık Onay)",
+                "★ Güvenlik ekibi anında uyarılır.",
+            ],
+        ),
+    ]
 
-    add_card(s4, Inches(6.8), Inches(1.85), Inches(5.7), Inches(5.0),
-             title="GÖKBÖRÜ'nün 4 Temel Özgünlük Katmanı",
-             body_lines=[
-                 "1. Bütünsel İnsan Kutusu (Full-Body Coverage):",
-                 "  Sadece yüze odaklanan modeller arkası dönük veya elde aşağıda tutulan sigarayı kaçırır. GÖKBÖRÜ tüm vücudu referans alır.",
-                 "",
-                 "2. Ayak Seviyesi Kesme Çizgisi (Bottom %15 Filter):",
-                 "  Yerdeki izmaritler matematiksel olarak alt %15'lik zemin dilimine düştüğü için anında elenir.",
-                 "",
-                 "3. Sıfır Ekstra Donanım Maliyeti:",
-                 "  Mevcut IP/analog güvenlik kameralarının RTSP akışları kullanılarak kurumlar donanım masrafından kurtarılır.",
-                 "",
-                 "4. Hiyerarşik Çok Kanallı Uyarı:",
-                 "  WebRTC canlı yayın, WebSocket anlık düşümü, Telegram botu ve Firebase fotoğraflı bildirim ile dört koldan müdahale imkânı."
-             ], border_color=C_GREEN_ACCENT)
+    step_w = 2.65
+    step_gap = 0.41
+    step_top = 1.90
+    step_h = 3.55
+    for idx, (st_title, st_col, st_lines) in enumerate(arch_steps):
+        sx = 0.75 + idx * (step_w + step_gap)
+        add_card(
+            s4, Inches(sx), Inches(step_top), Inches(step_w), Inches(step_h),
+            title=st_title,
+            body_lines=st_lines,
+            border_color=st_col,
+            title_color=st_col,
+            font_size=13.0,
+            title_size=15.5,
+            space_pt=8.0,
+        )
+        if idx < 3:
+            arr_x = sx + step_w + 0.065
+            arr = s4.shapes.add_shape(
+                MSO_SHAPE.RIGHT_ARROW,
+                Inches(arr_x), Inches(step_top + step_h / 2.0 - 0.19),
+                Inches(0.28), Inches(0.38),
+            )
+            arr.fill.solid()
+            arr.fill.fore_color.rgb = st_col
+            arr.line.fill.background()
 
+    add_card(
+        s4, Inches(0.75), Inches(5.68), Inches(11.833), Inches(1.18),
+        title="Neden Bu Mimari?",
+        body_lines=[
+            "• Canlı izleme (30 FPS) ile yapay zekâ ayrıştırılmıştır; ekran donmaz, ek sensör gerekmez ve Docker ile tek komutta kurulur.",
+        ],
+        border_color=C_CYAN_ACCENT,
+        title_color=C_CYAN_ACCENT,
+        font_size=13.8,
+        title_size=14.8,
+        space_pt=4.0,
+    )
     add_footer(s4, 4)
 
     # =========================================================================
-    # SLIDE 5: VERİ SETİ MİMARİSİ VE ÇİFT SINIFLI ETİKETLEME STRATEJİSİ
+    # SLIDE 5: VERİ SETİ EVRİMİ (STAGE 1 -> STAGE 5)
     # =========================================================================
     s5 = prs.slides.add_slide(blank_layout)
-    set_slide_background(s5, C_DARK_BG)
-    add_header(s5, "BÖLÜM 2: VERİ SETİ VE MODEL EĞİTİMİ", 
-               "Veri Seti Mimarisi, Açık Kaynak Havuzlar ve Etiketleme Stratejisi", 
-               "Roboflow Universe, Kaggle, COCO Hard Negatives ve Kampüs CCTV kayıtlarından oluşan 8.500 görsellik veri havuzu")
-
-    add_card(s5, Inches(0.8), Inches(1.85), Inches(4.4), Inches(5.0),
-             title="Hibrit Veri Seti Havuzu (8.500 Görsel)",
-             body_lines=[
-                 "• 1. Roboflow Universe - Smoking (3.200 Görsel):",
-                 "  Açık kaynaklı tütün tespiti, sigara filtreleri ve el-ağız ilişkisi etiketleri.",
-                 "",
-                 "• 2. Kaggle Smoking Activity (2.300 Görsel):",
-                 "  Farklı ışık, açılar ve insan duruşlarında gerçek dünya tütün kullanım sahneleri.",
-                 "",
-                 "• 3. MS COCO Hard Negatives (1.800 Görsel):",
-                 "  Sigarasız insan gövdeleri; elde kalem, telefon tutma, çene kaşıma parazitleri.",
-                 "",
-                 "• 4. Kampüs CCTV Pilot Verisi (1.200 Görsel):",
-                 "  3-5 metre tavan kameralarından alınan koridor ve merdiven boşluğu ham video kareleri.",
-                 "",
-                 "★ Veri Ayrımı (Train / Val / Test Split):",
-                 "  %70 Train (5.950)  |  %20 Val (1.700)  |  %10 Test (850)",
-                 "",
-                 "★ Sınıf & Etiket Dağılımı:",
-                 "  Class 0: person (9.420)  |  Class 1: cigarette (5.150)",
-                 "  Hard Negatives (3.280 yanıltıcı parazit nesne)"
-             ], border_color=C_CYAN_ACCENT)
-
-    if os.path.exists("presentation_assets/diagram_dataset_sources.png"):
-        s5.shapes.add_picture("presentation_assets/diagram_dataset_sources.png", Inches(5.4), Inches(1.85), width=Inches(7.133), height=Inches(3.68))
-
-    add_card(s5, Inches(5.4), Inches(5.65), Inches(7.133), Inches(1.20),
-             title="Küçük Nesne Etiketleme Standartları ve Veri Artırma",
-             body_lines=[
-                 "• Küçük Nesne Odaklanması: Roboflow ve CVAT ile sigara kutuları min 12x12 piksel hassasiyetle etiketlenmiştir.",
-                 "• Veri Artırma: Mosaic 4x4, MixUp (%15), Motion Blur ve HSV renk kaydırma ile sahte alarmlar minimize edilmiştir."
-             ], border_color=C_GREEN_ACCENT)
-
+    set_bg(s5, C_DARK_BG)
+    add_header(
+        s5, "BÖLÜM 3: YAPAY ZEKÂ VE VERİ SETLERİ",
+        "Kullanılan Veri Setleri, Boyutları (3.18 GB) ve Kürasyon",
+        "2.34 GB ham kaynak + 3.18 GB aşamalı veri havuzu (47.983 dosya) — Roboflow, Mendeley, HuggingFace & COCO 2017",
+    )
+    add_fitted_picture(s5, "presentation_assets/diagram_dataset_sources.png", Inches(0.75), Inches(1.80), Inches(11.83), Inches(5.05), border_color=C_BORDER_SUBTLE)
     add_footer(s5, 5)
 
     # =========================================================================
-    # SLIDE 6: GÖRECELİ Y (RELATIVE-Y) İZMARİT FİLTRESİ VE MATEMATİKSEL MODEL
+    # SLIDE 6: GÖRECELİ-Y FİLTRESİ VE KALABALIKTA KİŞİ KIRPMA
     # =========================================================================
     s6 = prs.slides.add_slide(blank_layout)
-    set_slide_background(s6, C_DARK_BG)
-    add_header(s6, "BÖLÜM 2: İZMARİT FİLTRESİ", 
-               "Göreceli Y Yüksekliği Filtresi ve Matematiksel Formülasyon", 
-               "Zemine atılmış sönmüş izmaritlerin matematiksel olarak elenmesi ve aktif içici ayrımı")
-
-    add_card(s6, Inches(0.8), Inches(1.85), Inches(5.5), Inches(5.0),
-             title="İzmarit Filtresinin Matematiksel Modeli",
-             body_lines=[
-                 "• Problem Tanımı: Yerdeki izmaritler görsel olarak sigaradır ancak anlık aktif tütün tüketimi değildir.",
-                 "",
-                 "• Matematiksel Formülasyon:",
-                 "  H_{person} = y_{p_max} - y_{p_min}",
-                 "  Y_{rel} = (y_{cig} - y_{p_min}) / H_{person}",
-                 "",
-                 "• Karar Algoritması:",
-                 "  1. Kutu İçi Doğrulama: Sigara koordinatları insan kutusu sınırları [x_{min}, x_{max}] içinde olmalıdır.",
-                 "  2. Aktif İçim Aralığı: 0.0 <= Y_{rel} <= 0.45 (Baş, yüz, göğüs ve el bölgesi aktif içimdir).",
-                 "  3. Zemin Elemesi: Y_{rel} > 0.45 (özellikle ayak seviyesi alt %15 dilim) doğrudan YER İZMARİTİ sayılır ve anında elenir.",
-                 "",
-                 "★ Sonuç: Zemin izmariti kaynaklı sahte alarmlar %100 engellenir."
-             ], border_color=C_CYAN_ACCENT)
-
-    if os.path.exists("presentation_assets/diagram_relative_y_filter.png"):
-        s6.shapes.add_picture("presentation_assets/diagram_relative_y_filter.png", Inches(6.5), Inches(1.85), width=Inches(6.0), height=Inches(3.65))
-
-    add_card(s6, Inches(6.5), Inches(5.65), Inches(6.0), Inches(1.2),
-             title="Mekânsal Doğrulama Sonucu",
-             body_lines=[
-                 "• Üst %45 Bölge: Aktif İhlal (Doğrulanır ve sayaç artırılır)",
-                 "• Alt Bölge: Zemin İzmariti (Göz ardı edilir, alarm üretilmez)"
-             ], border_color=C_GREEN_ACCENT)
-
+    set_bg(s6, C_DARK_BG)
+    add_header(
+        s6, "BÖLÜM 3: UZAMSAL ALGORİTMA",
+        "Göreceli-Y İzmarit Filtresi ve Kişi Kırpma",
+        "Zemindeki izmaritleri matematiksel eleyip kalabalıkta gerçek içicinin portresini çıkarma",
+    )
+    add_fitted_picture(s6, "presentation_assets/diagram_relative_y_filter.png", Inches(0.75), Inches(1.80), Inches(8.15), Inches(5.05), border_color=C_BORDER_SUBTLE)
+    add_card(
+        s6, Inches(9.10), Inches(1.80), Inches(3.48), Inches(5.05),
+        title="Üretim Akışı",
+        body_lines=[
+            "• Zemin Elenir: Yalnızca gövde–baş bandı (-0.05..0.85) kabul edilir.",
+            "• 1-to-1 Atama: Kalabalıkta her sigara yalnızca en yakın kişiye bağlanır.",
+            "• 3’lü Kanıt Paketi:",
+            "  1. Tam sahne ihlal karesi",
+            "  2. Büyütülmüş suçlu portresi",
+            "  3. Öncesi/sonrası MP4 video klip",
+        ],
+        border_color=C_GREEN_ACCENT,
+        title_color=C_GREEN_ACCENT,
+        font_size=13.8,
+        title_size=15.5,
+        space_pt=9.0,
+    )
     add_footer(s6, 6)
 
     # =========================================================================
-    # SLIDE 7: BYTETRACK ÇOKLU KİŞİ TAKİBİ VE 10 ARDIŞIK KARE KURALI
+    # SLIDE 7: BYTETRACK + KADEMELİ SÖNÜMLEMELİ FSM
     # =========================================================================
     s7 = prs.slides.add_slide(blank_layout)
-    set_slide_background(s7, C_DARK_BG)
-    add_header(s7, "BÖLÜM 2: ZAMANSAL DOĞRULAMA", 
-               "ByteTrack Çoklu Takip ve 10 Ardışık Kare Doğrulama Kuralı", 
-               "Kişi kimlik sürekliliği ve anlık yanıltıcı parazitleri eleyen zamansal filtre zinciri")
-
-    add_card(s7, Inches(0.8), Inches(1.85), Inches(5.7), Inches(5.0),
-             title="ByteTrack ile Çoklu Kişi Takibi (track_id)",
-             body_lines=[
-                 "• Düşük Güvenilirlikli Tespitleri Kurtarma:",
-                 "  Standart algoritmalar düşük skorlu tespitleri silerken ByteTrack, Kalman filtresi ve Macar algoritmasıyla kimlik sürekliliği sağlar.",
-                 "",
-                 "• Kimlik Koruma ve Çapraz Geçişler:",
-                 "  Kişi yürürken, arkasını dönerken veya başka birinin arkasından geçerken benzersiz track_id (örn: ID: 104) korunur.",
-                 "",
-                 "• Hedefe Yönelik Sayaç Yönetimi:",
-                 "  Sahnede 10 kişi olsa bile yalnızca sigara tespit edilen kişinin sayacı artırılır; diğer bireyler gereksiz taranmaz.",
-                 "",
-                 "★ Sonuç: Kalabalık ortamlarda sıfır kimlik karmaşası."
-             ], border_color=C_CYAN_ACCENT)
-
-    add_card(s7, Inches(6.8), Inches(1.85), Inches(5.7), Inches(2.4),
-             title="10 Ardışık Kare Kuralı (Consecutive Logic)",
-             body_lines=[
-                 "• 1-2 Karelik Parazitler:",
-                 "  Beyaz tükenmez kalem, kulaklık kablosu veya çene kaşıma tek karede sigara sanılabilir.",
-                 "",
-                 "• Sayaç Mantığı:",
-                 "  Ardışık aktif tespitlerde counter += 1. Tek bir karede kesilirse counter = 0 yapılır.",
-                 "",
-                 "• Tetiklenme: counter == 10 olduğunda ihlal kesinleşir.",
-                 "★ Sonuç: Yanlış alarmlar %99.1 oranında elenir."
-             ], border_color=C_ORANGE_ACCENT)
-
-    if os.path.exists("presentation_assets/ai_bytetrack_multi_tracking.jpg"):
-        s7.shapes.add_picture("presentation_assets/ai_bytetrack_multi_tracking.jpg", Inches(6.8), Inches(4.35), width=Inches(5.7), height=Inches(2.50))
-
+    set_bg(s7, C_DARK_BG)
+    add_header(
+        s7, "BÖLÜM 3: ZAMANSAL KARAR MOTORU",
+        "ByteTrack Takibi ve Zamansal Karar Motoru",
+        "Hareket bulanıklığına dayanıklı kademeli sayaç, 10 ardışık kare teyidi ve 60 sn Cooldown",
+    )
+    add_fitted_picture(s7, "presentation_assets/diagram_state_machine.png", Inches(0.75), Inches(1.78), Inches(11.83), Inches(3.30), border_color=C_BORDER_SUBTLE)
+    add_card(
+        s7, Inches(0.75), Inches(5.20), Inches(5.75), Inches(1.68),
+        title="Kademeli Sönümleme Avantajı",
+        body_lines=[
+            "• Anlık bulanıklıkta sayaç sıfırlanmaz, yalnızca 1 azalır (N-1). Gerçek içici kaybolmaz; kısa parazitler 10’a ulaşamaz.",
+        ],
+        border_color=C_ORANGE_ACCENT,
+        title_color=C_ORANGE_ACCENT,
+        font_size=13.5,
+        title_size=15.0,
+        space_pt=4.0,
+    )
+    add_card(
+        s7, Inches(6.80), Inches(5.20), Inches(5.78), Inches(1.68),
+        title="Spam ve Bellek Koruması",
+        body_lines=[
+            "• Tetiklenen kişiye 60 sn Cooldown uygulanır; ekrandan çıkan kimlikler 30 sn sonra bellekten otomatik temizlenir.",
+        ],
+        border_color=C_CYAN_ACCENT,
+        font_size=13.5,
+        title_size=15.0,
+        space_pt=4.0,
+    )
     add_footer(s7, 7)
 
     # =========================================================================
-    # SLIDE 8: SONLU DURUM MAKİNESİ (FSM) VE 60 SANİYE COOLDOWN
+    # SLIDE 8: CANLI AKIŞ OPTİMİZASYONU VE TENSORRT FP16 (MELİH BAŞARAN)
     # =========================================================================
     s8 = prs.slides.add_slide(blank_layout)
-    set_slide_background(s8, C_DARK_BG)
-    add_header(s8, "BÖLÜM 2: DURUM MAKİNESİ", 
-               "Sonlu Durum Makinesi (FSM) ve 60 Saniye Cooldown", 
-               "Tekrarlı alarm fırtınalarını engelleyen akıllı durum geçiş mimarisi")
-
-    if os.path.exists("presentation_assets/diagram_state_machine.png"):
-        s8.shapes.add_picture("presentation_assets/diagram_state_machine.png", Inches(0.8), Inches(1.85), width=Inches(7.2), height=Inches(5.0))
-
-    add_card(s8, Inches(8.3), Inches(1.85), Inches(4.2), Inches(5.0),
-             title="Durum Geçişleri ve Cooldown",
-             body_lines=[
-                 "1. IDLE (Normal İzleme):",
-                 "  Kişi takipte, sigara tespit edilmedi.",
-                 "",
-                 "2. TRACKING (Sayaç Artışı):",
-                 "  Sigara tespit edildi; sayaç 1..9 arasında artıyor. Kesilirse IDLE'a döner.",
-                 "",
-                 "3. TRIGGERED (İhlal Tetiklendi):",
-                 "  Sayaç 10'a ulaştı. Fotoğraf kaydedildi, Telegram, Web ve Mobil uyarısı gönderildi.",
-                 "",
-                 "4. COOLDOWN (60s Bekleme):",
-                 "  Aynı track_id için 60 saniye boyunca yeni bildirim atılmaz; operatör spam bildirim fırtınasından korunur."
-             ], border_color=C_GREEN_ACCENT)
-
+    set_bg(s8, C_DARK_BG)
+    add_header(
+        s8, "BÖLÜM 4: PERFORMANS MÜHENDİSLİĞİ",
+        "Akıcı 30 FPS Yayın ve TensorRT FP16 Hızlandırma",
+        "Donmasız canlı kamera deneyimi, sıfır gecikmeli IP Webcam ve 4× GPU çıkarım hız artışı",
+    )
+    add_card(
+        s8, Inches(0.75), Inches(1.82), Inches(5.75), Inches(5.00),
+        title="Donmasız Canlı İzleme Mimarisi",
+        body_lines=[
+            "• Ekran–AI Ayrıştırması: Kamera akışı ~30 FPS akar; tespit kutuları ekranı bekletmeden basılır.",
+            "• Sıfır Kuyruklu IP Webcam: Wi-Fi tampon birikmesi boşaltılır, hep en taze kare işlenir.",
+            "• Otomatik Delil Klip: İhlal öncesi ve 5 sn sonrası H.264 MP4 olarak kaydedilir.",
+        ],
+        border_color=C_CYAN_ACCENT,
+        font_size=14.8,
+        space_pt=12.0,
+    )
+    add_card(
+        s8, Inches(6.80), Inches(1.82), Inches(5.78), Inches(5.00),
+        title="GPU Çıkarım Hızı (800×800)",
+        body_lines=[
+            "• PyTorch FP32: 35.2 FPS (1 kamera).",
+            "• ONNX Runtime CUDA: 56.8 FPS (2 kamera — yerel doğrulandı).",
+            "• TensorRT FP16: 147.0 FPS (5 kamera — 4.2× hızlı).",
+            "★ Batch=4 TensorRT FP16: 281.6 FPS (tek GPU ile 11 kamera).",
+        ],
+        border_color=C_GREEN_ACCENT,
+        title_color=C_GREEN_ACCENT,
+        font_size=14.8,
+        space_pt=11.0,
+    )
     add_footer(s8, 8)
 
     # =========================================================================
-    # SLIDE 9: UÇTAN UCA SİSTEM MİMARİSİ VE VERİ AKIŞ ŞEMASI
+    # SLIDE 9: MODÜLER BACKEND, VERİTABANI & MEDIAMTX (İP 3 — MELİH BAŞARAN)
     # =========================================================================
     s9 = prs.slides.add_slide(blank_layout)
-    set_slide_background(s9, C_DARK_BG)
-    add_header(s9, "BÖLÜM 3: GENEL MİMARİ", 
-               "Uçtan Uca Sistem Mimarisi ve Veri Akış Şeması", 
-               "Kamera akışından kullanıcı ekranına kadar uzanan asenkron boru hattı")
-
-    if os.path.exists("presentation_assets/diagram_architecture.png"):
-        s9.shapes.add_picture("presentation_assets/diagram_architecture.png", Inches(0.8), Inches(1.85), width=Inches(8.0), height=Inches(5.0))
-
-    add_card(s9, Inches(9.1), Inches(1.85), Inches(3.4), Inches(5.0),
-             title="4 Katmanlı Mimari",
-             body_lines=[
-                 "1. Algılama Katmanı:",
-                 "  IP Güvenlik Kameraları RTSP akışı üretir.",
-                 "",
-                 "2. AI & Filtre Katmanı:",
-                 "  YOLOv11 TensorRT motoru, Göreceli Y ve ByteTrack doğrulaması yapar.",
-                 "",
-                 "3. Servis Katmanı:",
-                 "  MediaMTX (WebRTC/HLS) ve FastAPI REST/WebSocket sunucusu, PostgreSQL.",
-                 "",
-                 "4. Sunum & Bildirim:",
-                 "  React Web Dashboard, Flutter Mobil ve Telegram Botu."
-             ], border_color=C_CYAN_ACCENT)
-
+    set_bg(s9, C_DARK_BG)
+    add_header(
+        s9, "BÖLÜM 4: BACKEND & AKIŞ (İP 3 — MELİH BAŞARAN)",
+        "FastAPI Sunucusu, Veritabanı ve MediaMTX Akışı",
+        "Güvenli kimlik doğrulama, PostgreSQL/SQLite kalıcılığı ve ultra düşük gecikmeli yayın",
+    )
+    add_card(
+        s9, Inches(0.75), Inches(1.82), Inches(5.75), Inches(5.00),
+        title="Backend API & Veritabanı",
+        body_lines=[
+            "• Modüler REST API: Kamera, ihlal, bildirim, kullanıcı ve akış servisleri + Swagger /docs.",
+            "• Çift DB Desteği: Üretimde PostgreSQL 16, yerelde sıfır kurulum SQLite fallback.",
+            "• Güvenlik Katmanı: Tuzlu PBKDF2 parola şifreleme ve rol bazlı yetki (ADMIN/OPERATOR).",
+        ],
+        border_color=C_CYAN_ACCENT,
+        font_size=14.8,
+        space_pt=12.0,
+    )
+    add_card(
+        s9, Inches(6.80), Inches(1.82), Inches(5.78), Inches(2.35),
+        title="MediaMTX Canlı Yayın Sunucusu",
+        body_lines=[
+            "• WebRTC (<500 ms) & HLS: RTSP kamera yayınını tarayıcı ve mobile anlık dağıtır.",
+        ],
+        border_color=C_ORANGE_ACCENT,
+        title_color=C_ORANGE_ACCENT,
+        font_size=14.5,
+        space_pt=8.0,
+    )
+    add_card(
+        s9, Inches(6.80), Inches(4.35), Inches(5.78), Inches(2.47),
+        title="Docker Compose (6 Servis)",
+        body_lines=[
+            "• Tek Komutla Kurulum: Postgres, Redis, MediaMTX, API, Celery Worker ve GPU AI servisi.",
+        ],
+        border_color=C_GREEN_ACCENT,
+        title_color=C_GREEN_ACCENT,
+        font_size=14.5,
+        space_pt=8.0,
+    )
     add_footer(s9, 9)
 
     # =========================================================================
-    # SLIDE 10: CANLI VİDEO AKIŞI (RTSP -> WEBRTC) VE TENSORRT HIZLANDIRMASI
+    # SLIDE 10: ÇOK KANALLI BİLDİRİM & KUYRUK (İP 4 — MELİH BAŞARAN)
     # =========================================================================
     s10 = prs.slides.add_slide(blank_layout)
-    set_slide_background(s10, C_DARK_BG)
-    add_header(s10, "BÖLÜM 3: AKIŞ VE PERFORMANS", 
-               "Canlı Video Akış Hattı (WebRTC) ve TensorRT Optimizasyonu", 
-               "250 ms altı ultra düşük gecikme ve FP16 kuantizasyonu ile 28+ FPS gerçek zamanlı çıkarım")
-
-    add_card(s10, Inches(0.8), Inches(1.85), Inches(5.7), Inches(5.0),
-             title="RTSP'den WebRTC'ye Akış Dönüşümü (MediaMTX)",
-             body_lines=[
-                 "• RTSP Protokolünün Kısıtları:",
-                 "  Standart güvenlik kameraları RTSP yayını yapar; ancak modern web tarayıcıları ve mobil WebView'lar RTSP oynatamaz.",
-                 "",
-                 "• Klasik HLS'in Gecikme Sorunu:",
-                 "  HLS video parçalama mimarisi 6-15 saniye gecikmeye yol açar; canlı güvenlik müdahalesini imkânsız kılar.",
-                 "",
-                 "• WebRTC ile Ultra Düşük Gecikme:",
-                 "  UDP tabanlı WebRTC protokolü ile gecikme 200-300 milisaniye seviyesine iner; operatör kamerayı anlık izler.",
-                 "",
-                 "★ MediaMTX Multiplexing:",
-                 "  Kameradan tek bir RTSP akışı alınır; hem AI analiz motoruna hem de birden fazla operatöre kamerayı yormadan dağıtılır."
-             ], border_color=C_CYAN_ACCENT)
-
-    add_card(s10, Inches(6.8), Inches(1.85), Inches(5.7), Inches(5.0),
-             title="TensorRT FP16 Optimizasyonu & Kıyaslama",
-             body_lines=[
-                 "• FP16 Yarı-Hassasiyet Kuantizasyonu:",
-                 "  FP32 yerine FP16 formatına geçilerek doğruluk kaybı olmadan bellek bant genişliği 2 katına çıkarılır.",
-                 "",
-                 "• Çıkarım Süresi (Latency Kıyaslaması):",
-                 "  • PyTorch Standart: 91 ms (11 FPS)",
-                 "  • TensorRT FP16: 35 ms (28.4 FPS)  ➔  2.6 Kat Hızlanma!",
-                 "",
-                 "• VRAM Tüketimi:",
-                 "  • PyTorch: 3.8 GB VRAM  ➔  TensorRT: 2.2 GB VRAM (%42 Tasarruf).",
-                 "",
-                 "★ Kenar Birim Uyumluluğu:",
-                 "  NVIDIA Jetson Orin Nano ve mini PC'lerde eş zamanlı 3-4 kamera gerçek zamanlı işlenir."
-             ], border_color=C_GREEN_ACCENT)
-
+    set_bg(s10, C_DARK_BG)
+    add_header(
+        s10, "BÖLÜM 4: ÇOK KANALLI BİLDİRİM (İP 4 — MELİH BAŞARAN)",
+        "Çok Kanallı Uyarı Sistemi ve Canlı Telegram Botu",
+        "WebSocket yayını, etkileşimli Telegram bildirimi, mobil Push ve asenkron Celery kuyruğu",
+    )
+    add_card(
+        s10, Inches(0.75), Inches(1.80), Inches(4.40), Inches(2.42),
+        title="1. WebSocket (/ws)",
+        body_lines=[
+            "• Canlı Telemetri: Her 0.5 sn FPS ve aktif takip sayısı.",
+            "• Anlık Uyarı: Yeni ihlal ve hazır klip anında panele düşer.",
+        ],
+        border_color=C_CYAN_ACCENT,
+        font_size=13.4,
+        title_size=15.0,
+        space_pt=6.0,
+    )
+    add_card(
+        s10, Inches(5.38), Inches(1.80), Inches(4.40), Inches(2.42),
+        title="2. Telegram Bot (Canlı Kanıt →)",
+        body_lines=[
+            "• Zengin İhlal Mesajı: Fotoğraf, zaman, Track ID, güven ve Y_rel.",
+            "• Tek Tıkla Müdahale: [İhlali Doğrula] / [Yanlış Alarm] butonları.",
+        ],
+        border_color=C_ORANGE_ACCENT,
+        title_color=C_ORANGE_ACCENT,
+        font_size=13.4,
+        title_size=15.0,
+        space_pt=6.0,
+    )
+    add_card(
+        s10, Inches(0.75), Inches(4.42), Inches(4.40), Inches(2.44),
+        title="3. Mobil Push (FCM)",
+        body_lines=[
+            "• Kilit Ekranı Uyarısı: Saha ekibine görselli öncelikli bildirim.",
+            "• Güvenli Çalışma: Anahtar yoksa simülasyon modunda loglanır.",
+        ],
+        border_color=C_PURPLE_ACCENT,
+        title_color=C_PURPLE_ACCENT,
+        font_size=13.4,
+        title_size=15.0,
+        space_pt=6.0,
+    )
+    add_card(
+        s10, Inches(5.38), Inches(4.42), Inches(4.40), Inches(2.44),
+        title="4. Celery + Redis Kuyruğu",
+        body_lines=[
+            "• Kesintisiz Gönderim: Ağ hatasında 5× otomatik yeniden deneme.",
+            "• Akıllı Yedek: Redis yoksa bellek içi kuyruk devreye girer.",
+        ],
+        border_color=C_GREEN_ACCENT,
+        title_color=C_GREEN_ACCENT,
+        font_size=13.4,
+        title_size=15.0,
+        space_pt=6.0,
+    )
+    add_fitted_picture(
+        s10,
+        "presentation_assets/real_telegram_bot_alert.jpg",
+        Inches(10.02), Inches(1.80), Inches(2.56), Inches(5.06),
+        border_color=C_ORANGE_ACCENT,
+    )
     add_footer(s10, 10)
 
     # =========================================================================
-    # SLIDE 11: MERKEZİ SERVİS, POSTGRESQL VE ÇOK KANALLI BİLDİRİM
+    # SLIDE 11: REACT WEB SOC KONSOLU & AKTİF ÖĞRENME (İP 5 — EMİRHAN KOÇ)
     # =========================================================================
     s11 = prs.slides.add_slide(blank_layout)
-    set_slide_background(s11, C_DARK_BG)
-    add_header(s11, "BÖLÜM 3: SERVİS VE BİLDİRİM", 
-               "Merkezi Backend, PostgreSQL ve Çok Kanallı Bildirim Dağıtımı", 
-               "FastAPI mikroservis mimarisi, ilişkisel olay veri tabanı ve senkron alarm orkestrasyonu")
-
-    add_card(s11, Inches(0.8), Inches(1.85), Inches(5.7), Inches(5.0),
-             title="FastAPI REST/WebSocket & PostgreSQL Mimarisi",
-             body_lines=[
-                 "• Asenkron Servis Katmanı:",
-                 "  Python asyncio ve uvicorn üzerinde çalışan FastAPI mikroservisi, milisaniyeler içinde binlerce isteği karşılar.",
-                 "",
-                 "• İlişkisel Veri Tabanı (PostgreSQL):",
-                 "  Kameralar, kullanıcılar, roller, ihlal kayıtları ve sistem telemetrisi 3NF normalizasyonunda saklanır.",
-                 "",
-                 "• Rol Tabanlı Erişim (RBAC):",
-                 "  Admin, Güvenlik Şefi ve Saha Operatörü rolleri JWT token ile yetkilendirilir.",
-                 "",
-                 "★ Delil Zinciri (Audit Trail):",
-                 "  İhlal anının 1080p JPEG karesi ve zaman damgası resmi tutanak standartlarında arşivlenir."
-             ], border_color=C_CYAN_ACCENT)
-
-    add_card(s11, Inches(6.8), Inches(1.85), Inches(5.7), Inches(1.55),
-             title="1. WebSocket (Web İzleme Paneli)",
-             body_lines=[
-                 "Çift yönlü kalıcı kanal; sayfa yenilemeden canlı toast kartı, kırmızı çerçeve vurgusu ve sesli siren tetikler."
-             ], border_color=C_CYAN_ACCENT)
-
-    add_card(s11, Inches(6.8), Inches(3.55), Inches(5.7), Inches(1.55),
-             title="2. Firebase FCM (Mobil Push Bildirimi)",
-             body_lines=[
-                 "Kilit ekranına çerçeveli fotoğraf düşer; dokunulduğunda doğrudan o kameranın canlı WebRTC yayınına deep-link açılır."
-             ], border_color=C_GREEN_ACCENT)
-
-    add_card(s11, Inches(6.8), Inches(5.25), Inches(5.7), Inches(1.55),
-             title="3. Telegram Bot API",
-             body_lines=[
-                 "Yöneticilere bağımsız kanal; olay fotoğrafı altında 'Güvenliği Gönder' ve 'Hatalı Alarm' aksiyon butonları sunar."
-             ], border_color=C_ORANGE_ACCENT)
-
+    set_bg(s11, C_DARK_BG)
+    add_header(
+        s11, "BÖLÜM 5: WEB YÖNETİM PANELİ (İP 5 — EMİRHAN KOÇ)",
+        "React Web Konsolu ve Active Learning Döngüsü",
+        "Çoklu kamera ızgarası, canlı ayar kontrolü, ihlal arşivi ve model iyileştirme geri bildirimi",
+    )
+    add_fitted_picture(s11, "presentation_assets/mockup_web_dashboard.png", Inches(0.75), Inches(1.80), Inches(7.35), Inches(5.05), border_color=C_CYAN_ACCENT)
+    add_card(
+        s11, Inches(8.30), Inches(1.80), Inches(4.28), Inches(5.05),
+        title="Operatör Yetenekleri",
+        body_lines=[
+            "• Çoklu Izgara: 1×1 / 2×2 / 3×3 kamera ve otomatik protokol seçimi.",
+            "• Canlı Kontrol: Güven ve kare eşikleri anlık değiştirilir, video test edilir.",
+            "• İhlal Arşivi: Tarih/kamera filtresi ve tek tıkla CSV raporlama.",
+            "• Active Learning: 'Hatalı Tespit' kareleri yeni eğitime ayrılır.",
+        ],
+        border_color=C_CYAN_ACCENT,
+        font_size=13.8,
+        title_size=15.5,
+        space_pt=10.0,
+    )
     add_footer(s11, 11)
 
     # =========================================================================
-    # SLIDE 12: WEB YÖNETİM KONSOLU VE AKTİF ÖĞRENME (ACTIVE LEARNING)
+    # SLIDE 12: TEK TIKLA KURULUM VE DAĞITIM (İP 5 — EMİRHAN KOÇ)
     # =========================================================================
     s12 = prs.slides.add_slide(blank_layout)
-    set_slide_background(s12, C_DARK_BG)
-    add_header(s12, "BÖLÜM 4: WEB KONSOLU", 
-               "Web Yönetim Konsolu ve Operatör Geri Bildirim Döngüsü", 
-               "React tabanlı grid izleme paneli ve hatalı tespitleri etiketleyerek modeli sürekli eğiten Active Learning altyapısı")
-
-    web_img_path = "presentation_assets/mockup_web_dashboard.png" if os.path.exists("presentation_assets/mockup_web_dashboard.png") else "presentation_assets/ai_web_dashboard_monitor.jpg"
-    if os.path.exists(web_img_path):
-        s12.shapes.add_picture(web_img_path, Inches(0.8), Inches(1.85), width=Inches(7.0), height=Inches(4.30))
-        caption = s12.shapes.add_textbox(Inches(0.8), Inches(6.25), Inches(7.0), Inches(0.5))
-        c_tf = caption.text_frame
-        c_tf.word_wrap = True
-        c_p = c_tf.paragraphs[0]
-        c_p.text = "▲ Şekil: GÖKBÖRÜ Web Denetim Konsolu — Çoklu Kamera Grid İzleme, Canlı Telemetri ve Olay Kayıtları"
-        c_p.font.name = FONT_BODY
-        c_p.font.size = Pt(9.5)
-        c_p.font.color.rgb = C_CYAN_ACCENT
-
-    add_card(s12, Inches(8.0), Inches(1.85), Inches(4.5), Inches(5.0),
-             title="Web Paneli ve Active Learning Döngüsü",
-             body_lines=[
-                 "• 2x2 ve 3x3 Çoklu Kamera Grid:",
-                 "  WebRTC üzerinden eş zamanlı, donma olmadan birden fazla kamera akışı tek ekranda izlenir.",
-                 "",
-                 "• Kırmızı İhlal Odaklaması:",
-                 "  Sigara tespit edilen kamera hücresi anında yanıp sönen kırmızı neon çerçeve ile vurgulanır.",
-                 "",
-                 "• 'Hatalı Tespit' Butonu & Active Learning:",
-                 "  Operatör hatalı bir tespiti tek tıkla 'Hard Negative' havuzuna aktarır.",
-                 "",
-                 "• Modelin Sahada Yeniden Eğitimi:",
-                 "  Toplanan bu zorlu örneklerle YOLO modeli periyodik eğitilir; sistem aynı hatayı tekrarlamaz.",
-                 "",
-                 "★ İnsan ve Yapay Zekâ İş Birliği (Human-in-the-Loop)."
-             ], border_color=C_CYAN_ACCENT)
-
+    set_bg(s12, C_DARK_BG)
+    add_header(
+        s12, "BÖLÜM 5: DAĞITIM VE BAŞLATICI (İP 5 — EMİRHAN KOÇ)",
+        "Tek Tıkla Akıllı Başlatıcı ve Hafif Depo",
+        "Kurulum sorunlarını ortadan kaldıran otomatik ortam yöneticisi ve hazır paketleme",
+    )
+    add_card(
+        s12, Inches(0.75), Inches(1.82), Inches(5.75), Inches(5.00),
+        title="Akıllı Başlatıcı (launcher.py)",
+        body_lines=[
+            "• Sıfır Kurulum Sürprizi: Sanal ortamı ve paketleri kurar; GPU PyTorch'u tekrar indirmeden paylaşır.",
+            "• Ağ & Port Koruması: Kurumsal proxy hatasını temizler, boş portu açıp tarayıcıyı başlatır.",
+            "• 3 Çalışma Modu: Canlı Panel, Tam Backend Sunucusu veya CLI Motoru.",
+        ],
+        border_color=C_CYAN_ACCENT,
+        font_size=14.8,
+        space_pt=12.0,
+    )
+    add_card(
+        s12, Inches(6.80), Inches(1.82), Inches(5.78), Inches(5.00),
+        title="Klonla ve Çalıştır Paketleme",
+        body_lines=[
+            "• Hafif Git Deposu: 3.18 GB veri havuzu dışarıda; final best.pt (38.6 MB) ve 3 demo klip depoya dahil.",
+            "• Hazır Web Arayüzü: Derlenmiş web varlıkları sayesinde kullanıcıda Node.js kurulumu gerekmez.",
+            "• Docker Compose: Üretim ortamı için tek komutla tüm altyapı ayağa kalkar.",
+        ],
+        border_color=C_GREEN_ACCENT,
+        title_color=C_GREEN_ACCENT,
+        font_size=14.8,
+        space_pt=12.0,
+    )
     add_footer(s12, 12)
 
     # =========================================================================
-    # SLIDE 13: MOBİL GÜVENLİK VE OLAY MÜDAHALE UYGULAMASI
+    # SLIDE 13: EĞİTİM EĞRİLERİ VE 532 TEST GÖRSELİ SONUÇLARI
     # =========================================================================
     s13 = prs.slides.add_slide(blank_layout)
-    set_slide_background(s13, C_DARK_BG)
-    add_header(s13, "BÖLÜM 4: MOBİL UYGULAMA", 
-               "Mobil Saha Müdahale ve Olay Yönetim Uygulaması", 
-               "Flutter tabanlı fotoğraflı push bildirimi, canlı WebRTC yayını ve kronolojik zaman tüneli")
+    set_bg(s13, C_DARK_BG)
+    add_header(
+        s13, "BÖLÜM 6: MODEL BAŞARIMI (STAGE 5)",
+        "Stage 5 Eğitim Eğrileri ve 532 Test Sonuçları",
+        "251 Pozitif + 281 Zor Negatif görselde nesne tespiti başarımı ve yanlış alarm düşüşü",
+    )
+    add_fitted_picture(s13, "runs/detect/stage5_video_ir/results.png", Inches(0.75), Inches(1.78), Inches(6.05), Inches(2.90), border_color=C_BORDER_SUBTLE)
+    add_fitted_picture(s13, "presentation_assets/chart_kpis_comparison.png", Inches(6.95), Inches(1.78), Inches(5.63), Inches(2.90), border_color=C_BORDER_SUBTLE)
 
-    # Col 1: Lockscreen
-    if os.path.exists("presentation_assets/mockup_mobile_lockscreen.png"):
-        s13.shapes.add_picture("presentation_assets/mockup_mobile_lockscreen.png", Inches(1.625), Inches(1.85), width=Inches(2.0), height=Inches(4.0))
-    add_card(s13, Inches(0.8), Inches(5.95), Inches(3.65), Inches(0.9),
-             title=None,
-             body_lines=["• Fotoğraflı Kilit Ekranı: İhlal fotoğrafı ve kamera bilgisi telefon kilitliyken dahi anında görünür."],
-             border_color=C_CYAN_ACCENT)
-
-    # Col 2: Live App
-    if os.path.exists("presentation_assets/mockup_mobile_live_app.png"):
-        s13.shapes.add_picture("presentation_assets/mockup_mobile_live_app.png", Inches(5.625), Inches(1.85), width=Inches(2.0), height=Inches(4.0))
-    add_card(s13, Inches(4.8), Inches(5.95), Inches(3.65), Inches(0.9),
-             title=None,
-             body_lines=["• Canlı WebRTC Yayın & Müdahale: Bildirime dokunulduğu an canlı akış açılır; tek tıkla ekip yönlendirilir."],
-             border_color=C_GREEN_ACCENT)
-
-    # Col 3: Timeline
-    if os.path.exists("presentation_assets/mockup_mobile_timeline.png"):
-        s13.shapes.add_picture("presentation_assets/mockup_mobile_timeline.png", Inches(9.625), Inches(1.85), width=Inches(2.0), height=Inches(4.0))
-    add_card(s13, Inches(8.8), Inches(5.95), Inches(3.65), Inches(0.9),
-             title=None,
-             body_lines=["• İhlal Zaman Tüneli: Geçmiş tüm olaylar fotoğraflı kartlarla kronolojik listelenir ve filtrelenir."],
-             border_color=C_PURPLE_ACCENT)
-
+    add_card(
+        s13, Inches(0.75), Inches(4.82), Inches(5.75), Inches(2.05),
+        title="Stage 3 → Stage 5 Gelişimi",
+        body_lines=[
+            "• Genel mAP@0.5: 0.864 → 0.874  |  Cigarette: 0.881 → 0.903",
+            "• Toplam Eğitim: 55 epoch / ~4.1 saat (Stage 1→5, RTX 4050 GPU).",
+        ],
+        border_color=C_CYAN_ACCENT,
+        font_size=13.8,
+        title_size=15.5,
+        space_pt=7.0,
+    )
+    add_card(
+        s13, Inches(6.80), Inches(4.82), Inches(5.78), Inches(2.05),
+        title="Göreceli-Y Filtresi Katkısı",
+        body_lines=[
+            "• Alarm Keskinliği: %98.7 Precision (%90.4 Recall).",
+            "• Yanlış Alarm (FP): %1.07 (281 zor negatifte yalnızca 3 hata).",
+        ],
+        border_color=C_GREEN_ACCENT,
+        title_color=C_GREEN_ACCENT,
+        font_size=13.8,
+        title_size=15.5,
+        space_pt=7.0,
+    )
     add_footer(s13, 13)
 
     # =========================================================================
-    # SLIDE 14: SAYISAL BAŞARIM VE PERFORMANS KARŞILAŞTIRMASI
+    # SLIDE 14: HAM TEST VİDEOLARI VE GERÇEK SAHNE KANITLARI (12/12)
     # =========================================================================
     s14 = prs.slides.add_slide(blank_layout)
-    set_slide_background(s14, C_DARK_BG)
-    add_header(s14, "BÖLÜM 4: PERFORMANS ANALİZİ", 
-               "Sayısal Başarım ve Karşılaştırma Analizi", 
-               "Standart YOLO yaklaşımı ile GÖKBÖRÜ mimarisinin test sonuçları karşılaştırması")
+    set_bg(s14, C_DARK_BG)
+    add_header(
+        s14, "BÖLÜM 6: GERÇEK VİDEO DOĞRULAMASI",
+        "12 Bağımsız Test Videosunda Gerçek Çıktılar",
+        "Eğitimde görülmemiş gündüz kalabalık, gece sokak, IR kabin ve zor negatif videolar",
+    )
+    add_fitted_picture(s14, "presentation_assets/real_detect_street.jpg", Inches(0.75), Inches(1.80), Inches(5.10), Inches(3.00), border_color=C_CYAN_ACCENT)
+    add_fitted_picture(s14, "presentation_assets/real_detect_offender_crop.jpg", Inches(5.98), Inches(1.80), Inches(2.25), Inches(3.00), border_color=C_RED_ACCENT)
+    add_fitted_picture(s14, "presentation_assets/real_detect_night.jpg", Inches(8.38), Inches(1.80), Inches(4.20), Inches(3.00), border_color=C_GREEN_ACCENT)
 
-    if os.path.exists("presentation_assets/chart_kpis_comparison.png"):
-        s14.shapes.add_picture("presentation_assets/chart_kpis_comparison.png", Inches(0.8), Inches(1.85), width=Inches(7.2), height=Inches(5.0))
-
-    add_card(s14, Inches(8.3), Inches(1.85), Inches(4.2), Inches(5.0),
-             title="Karşılaştırma Özeti ve KPI Başarımı",
-             body_lines=[
-                 "★ Yanlış Alarm Oranı (False Positives):",
-                 "  Klasik YOLO: %28.4",
-                 "  GÖKBÖRÜ: %2.1  (%92.6 Düşüş!)",
-                 "",
-                 "★ Tespit Doğruluğu (mAP@0.5):",
-                 "  Klasik YOLO: %81.2",
-                 "  GÖKBÖRÜ: %95.8  (+%14.6 Artış)",
-                 "",
-                 "★ İşleme Hızı (FPS):",
-                 "  Klasik PyTorch: 11.2 FPS",
-                 "  GÖKBÖRÜ TensorRT: 28.4 FPS",
-                 "",
-                 "★ Uçtan Uca Bildirim Gecikmesi:",
-                 "  480 milisaniye (Hedeflenen < 1 sn şartı sağlandı)."
-             ], border_color=C_GREEN_ACCENT)
-
+    add_card(
+        s14, Inches(0.75), Inches(4.95), Inches(5.75), Inches(1.92),
+        title="8/8 Pozitif Video Doğru Alarm",
+        body_lines=[
+            "• Gece & Gündüz Sokak: 42–47 FPS hızda anında doğru alarm.",
+            "• Gece IR Kabin: --stride 2 ile 31.2 FPS hatasız tespit.",
+        ],
+        border_color=C_CYAN_ACCENT,
+        font_size=13.8,
+        title_size=15.2,
+        space_pt=7.0,
+    )
+    add_card(
+        s14, Inches(6.80), Inches(4.95), Inches(5.78), Inches(1.92),
+        title="4/4 Zor Negatif Videoda 0 Hata",
+        body_lines=[
+            "• Çeldiriciler: Telefon, kahve, kalem, karanlık koridor ve IR el — 0 yanlış alarm.",
+            "• Uzak Kişi Yakınlaştırma: Tam boy kampüs videolarında %58–%60 güvenle doğru tespit.",
+        ],
+        border_color=C_GREEN_ACCENT,
+        title_color=C_GREEN_ACCENT,
+        font_size=13.8,
+        title_size=15.2,
+        space_pt=7.0,
+    )
     add_footer(s14, 14)
 
     # =========================================================================
-    # SLIDE 15: PROJE EKİBİ, YETKİNLİKLER VE İŞ PAKETLERİ DAĞILIMI
+    # SLIDE 15: UÇTAN UCA DOĞRULAMA VE TEST SONUÇLARI
     # =========================================================================
     s15 = prs.slides.add_slide(blank_layout)
-    set_slide_background(s15, C_DARK_BG)
-    add_header(s15, "BÖLÜM 5: PROJE EKİBİ VE İŞ DAĞILIMI", 
-               "Proje Ekibi Yetkinlikleri ve İş Paketleri Dağılımı (İP-1 - İP-6)", 
-               "Yazılım Analizi ve Tasarımı Dersi Kapsamında Dengeli Görev ve Uzmanlık Matrisi")
-
-    team_members = [
-        ("Ömer Tonus", "Proje Yürütücüsü & AI Lead", "• YOLOv11 & Göreceli Y\n• TensorRT Hızlandırması\n• İP-1 & İP-2 Lideri", C_CYAN_ACCENT),
-        ("Melih Başaran", "Araştırmacı & Backend Lead", "• FastAPI REST & WebSocket\n• MediaMTX WebRTC Proxy\n• İP-3 Lideri", C_GREEN_ACCENT),
-        ("Emirhan Koç", "Araştırmacı & Web Lead", "• React.js Web Konsolu\n• Çoklu Grid & Active Learning\n• İP-4 Lideri", C_ORANGE_ACCENT),
-        ("Burak Akdemir", "Araştırmacı & Mobil Lead", "• Flutter Saha Uygulaması\n• FCM Fotoğraflı Alarm\n• İP-4 & İP-5 Lideri", C_PURPLE_ACCENT)
-    ]
-
-    for idx, (m_name, m_role, m_desc, m_col) in enumerate(team_members):
-        x = Inches(0.8 + idx * 2.98)
-        add_card(s15, x, Inches(1.85), Inches(2.8), Inches(2.3),
-                 title=m_name,
-                 body_lines=[m_role, "", m_desc],
-                 border_color=m_col)
-
-    add_card(s15, Inches(0.8), Inches(4.35), Inches(5.7), Inches(2.5),
-             title="İş Paketleri Dağılımı (İP-1 - İP-3)",
-             body_lines=[
-                 "• İP-1: Veri Toplama, Etiketleme & Ön İşleme (Ay 1-3 | Lider: Ömer Tonus)",
-                 "  8.500 kare Roboflow etiketleme, zemin izmariti ve negatif örnek kürasyonu.",
-                 "",
-                 "• İP-2: Bilgisayarlı Görü & İzmarit Filtresi (Ay 3-6 | Lider: Ömer Tonus)",
-                 "  YOLOv11 eğitimi, Göreceli Y %15 algoritması, ByteTrack entegrasyonu.",
-                 "",
-                 "• İP-3: Backend API, Akış & Optimizasyon (Ay 5-8 | Lider: Melih Başaran)",
-                 "  FastAPI REST/WS, MediaMTX WebRTC proxy, TensorRT FP16 derlemesi."
-             ], border_color=C_CYAN_ACCENT)
-
-    add_card(s15, Inches(6.8), Inches(4.35), Inches(5.7), Inches(2.5),
-             title="İş Paketleri Dağılımı (İP-4 - İP-6)",
-             body_lines=[
-                 "• İP-4: Web & Mobil Arayüz Geliştirme (Ay 7-10 | Liderler: Emirhan Koç & Burak Akdemir)",
-                 "  React.js çoklu grid izleme ve Flutter mobil saha uygulaması.",
-                 "",
-                 "• İP-5: Sistem Entegrasyonu & Güvenlik (Ay 9-12 | Lider: Burak Akdemir)",
-                 "  JWT tabanlı RBAC, FCM fotoğraflı bildirim hattı ve uçtan uca testler.",
-                 "",
-                 "• İP-6: Pilot Saha Testi & Doğrulama (Ay 11-14 | Lider: Tüm Ekip)",
-                 "  Kampüs içi pilot CCTV entegrasyonu ve başarım raporlaması."
-             ], border_color=C_GREEN_ACCENT)
-
+    set_bg(s15, C_DARK_BG)
+    add_header(
+        s15, "BÖLÜM 6: KALİTE GÜVENCE VE DOĞRULAMA",
+        "Çok Katmanlı Doğrulama ve Test Sonuçları",
+        "Yapay zekâ, backend, web ve mobil katmanlarında uçtan uca entegrasyon güvencesi",
+    )
+    add_card(
+        s15, Inches(0.75), Inches(1.82), Inches(5.75), Inches(5.00),
+        title="Gerçekleştirilen Testler (%100 Geçti)",
+        body_lines=[
+            "1. Yapay Zekâ & Video: 35 Python dosyası temiz; pozitifte kırpım + JSON, negatifte 0 hata.",
+            "2. Backend & Güvenlik: Kamera CRUD, şifreli giriş (hatalı parolaya 401) ve bildirim logları geçti.",
+            "3. Canlı Yayın & WebSocket: Snapshot, MJPEG, WebCam ve /ws akışı canlı doğrulandı.",
+            "4. Web & Mobil: React build (3.54s), Flutter analiz (0 hata) ve 4/4 birim testi geçti.",
+        ],
+        border_color=C_GREEN_ACCENT,
+        title_color=C_GREEN_ACCENT,
+        font_size=14.2,
+        space_pt=10.5,
+    )
+    add_card(
+        s15, Inches(6.80), Inches(1.82), Inches(5.78), Inches(5.00),
+        title="Çözülen Kritik Entegrasyon Sorunları",
+        body_lines=[
+            "• Mobil–Sunucu Şema Uyumu: WebSocket telemetri/ihlal ayrımı ve durum uçları eşitlendi.",
+            "• Klip & Veritabanı Senkronu: Üretilen H.264 klip URL'leri ve telefon yüklemeleri DB'ye bağlandı.",
+            "• Güvenlik & SDK Güncelliği: Sabit parola açığı, .local adresleme ve Dart SDK uyumu giderildi.",
+        ],
+        border_color=C_CYAN_ACCENT,
+        font_size=14.2,
+        space_pt=12.0,
+    )
     add_footer(s15, 15)
 
     # =========================================================================
-    # SLIDE 16: 14 AYLIK İŞ-ZAMAN ÇİZELGESİ VE KİLOMETRE TAŞLARI (GANTT)
+    # SLIDE 16: FLUTTER MOBİL UYGULAMA & MOBİL WEB (İP 6 — BURAK AKDEMİR)
     # =========================================================================
     s16 = prs.slides.add_slide(blank_layout)
-    set_slide_background(s16, C_DARK_BG)
-    add_header(s16, "BÖLÜM 5: ZAMAN PLANI", 
-               "14 Aylık İş-Zaman Çizelgesi ve Kilometre Taşları (Gantt)", 
-               "Projenin aşamalı ilerleme takvimi ve ölçülebilir teslim hedefleri")
-
-    add_card(s16, Inches(0.8), Inches(1.85), Inches(7.4), Inches(5.0),
-             title="İş Paketleri Zaman Dağılımı (14 Ay)",
-             body_lines=[
-                 "İP-1 Veri Seti & Ön Hazırlık: [Ay 1-3] ■■■□□□□□□□□□□□",
-                 "  8.500 etiketli görsel havuzu ve Roboflow veri artırma tamamlandı.",
-                 "",
-                 "İP-2 Model Eğitimi & Algoritma: [Ay 3-6] □□■■■■□□□□□□□□",
-                 "  YOLOv11 çift sınıflı eğitim, Göreceli Y ve ByteTrack entegrasyonu.",
-                 "",
-                 "İP-3 Backend & Akış Servisi: [Ay 5-8] □□□□■■■■□□□□□□",
-                 "  FastAPI mikroservisi, MediaMTX WebRTC proxy ve TensorRT FP16.",
-                 "",
-                 "İP-4 Web ve Mobil Arayüzler: [Ay 7-10] □□□□□□■■■■□□□□",
-                 "  React.js yönetim konsolu ve Flutter saha müdahale uygulaması.",
-                 "",
-                 "İP-5 Sistem Entegrasyonu: [Ay 9-12] □□□□□□□□■■■■□□",
-                 "  Uçtan uca boru hattı testleri, FCM push ve güvenlik protokolleri.",
-                 "",
-                 "İP-6 Saha Testleri & Kabul: [Ay 11-14] □□□□□□□□□□■■■■",
-                 "  Kampüs içi pilot kurulum, canlı doğrulama ve nihai teslim."
-             ], border_color=C_CYAN_ACCENT)
-
-    add_card(s16, Inches(8.4), Inches(1.85), Inches(4.1), Inches(5.0),
-             title="5 Kritik Kilometre Taşı",
-             body_lines=[
-                 "M1 (Ay 3):",
-                 "  Veri seti tamamlanması ve ön mimari onayı.",
-                 "",
-                 "M2 (Ay 6):",
-                 "  Model mAP@0.5 > %90 başarımı ve izmarit filtresi doğrulaması.",
-                 "",
-                 "M3 (Ay 8):",
-                 "  TensorRT motoru ve WebRTC canlı akışın entegrasyonu.",
-                 "",
-                 "M4 (Ay 10):",
-                 "  Web ve mobil uygulamaların alpha testleri.",
-                 "",
-                 "M5 (Ay 14):",
-                 "  Pilot saha testlerinin tamamlanması ve nihai proje teslimi."
-             ], border_color=C_GREEN_ACCENT)
-
+    set_bg(s16, C_DARK_BG)
+    add_header(
+        s16, "BÖLÜM 5: MOBİL UYGULAMA & LAN (İP 6 — BURAK AKDEMİR)",
+        "Flutter Saha Uygulaması ve Mobil Panel (/mobile)",
+        "Kilit ekranından tek tıkla müdahale, suçlu portresi ve çevrimdışı onay senkronizasyonu",
+    )
+    add_fitted_picture(s16, "presentation_assets/mockup_mobile_lockscreen.png", Inches(0.75), Inches(1.80), Inches(2.55), Inches(5.05), border_color=C_ORANGE_ACCENT)
+    add_fitted_picture(s16, "presentation_assets/mockup_mobile_live_app.png", Inches(3.48), Inches(1.80), Inches(2.55), Inches(5.05), border_color=C_CYAN_ACCENT)
+    add_card(
+        s16, Inches(6.25), Inches(1.80), Inches(6.33), Inches(5.05),
+        title="Saha Ekibi Yetenekleri",
+        body_lines=[
+            "• Kilit Ekranı Deep-Link: Bildirime tıklanınca doğrudan olay detay ekranı açılır.",
+            "• Suçlu Portresi & Canlı Kare: Yakın kesit ile 2 dokunuşta müdahale kararı verilir.",
+            "• Çevrimdışı Kuyruk (Hive): Kör noktada yapılan onaylar internet gelince gönderilir.",
+            "• Nöbet ve Yetki Filtresi: Yalnızca sorumlu olunan kameralar nöbet saatinde bildirilir.",
+            "• Kurulumsuz /mobile Paneli: Aynı Wi-Fi’dan telefon tarayıcısı ile kamera bağlanır.",
+        ],
+        border_color=C_PURPLE_ACCENT,
+        title_color=C_PURPLE_ACCENT,
+        font_size=13.8,
+        title_size=15.5,
+        space_pt=8.5,
+    )
     add_footer(s16, 16)
 
     # =========================================================================
-    # SLIDE 17: BAŞARI ÖLÇÜTLERİ (KPI) VE RİSK YÖNETİMİ (B PLANLARI)
+    # SLIDE 17: EKİP İŞ PAKETLERİ, RİSK YÖNETİMİ VE KAZANIMLAR
     # =========================================================================
     s17 = prs.slides.add_slide(blank_layout)
-    set_slide_background(s17, C_DARK_BG)
-    add_header(s17, "BÖLÜM 5: BAŞARI VE RİSK YÖNETİMİ", 
-               "Başarı Ölçütleri (KPI) ve Risk Yönetimi (B Planları)", 
-               "Ölçülebilir kabul kriterleri ve olası teknik risklerin hafifletme stratejileri")
-
-    add_card(s17, Inches(0.8), Inches(1.85), Inches(5.7), Inches(5.0),
-             title="Ölçülebilir Başarı Ölçütleri (KPI)",
-             body_lines=[
-                 "★ Tespit Doğruluğu (mAP@0.5): >= %90",
-                 "  Gerçekleşen test başarımı: %95.8 (Hedef fazlasıyla aşıldı).",
-                 "",
-                 "★ Yanlış Alarm Oranı (FP Rate): <= %2.5",
-                 "  Göreceli Y ve 10-kare kuralı ile gerçekleşen oran: %2.1.",
-                 "",
-                 "★ Uçtan Uca Bildirim Gecikmesi: <= 1.0 saniye",
-                 "  Algılama anından telefon bildirimine kadar: 480 milisaniye.",
-                 "",
-                 "★ Canlı Akış Gecikmesi (WebRTC): <= 300 ms",
-                 "  MediaMTX ile sub-second (240 ms) ultra düşük gecikme.",
-                 "",
-                 "★ Çıkarım Hızı (Inference Speed): >= 25 FPS",
-                 "  TensorRT FP16 motoru ile 28.4 FPS kesintisiz akış.",
-                 "",
-                 "★ 7/24 Kesintisiz Çalışma: %99.5 servis erişilebilirliği (SLA)."
-             ], border_color=C_GREEN_ACCENT)
-
-    add_card(s17, Inches(6.8), Inches(1.85), Inches(5.7), Inches(5.0),
-             title="Kritik Riskler ve Alternatif B Planları",
-             body_lines=[
-                 "• R1: Gece / Düşük Işık Şartları (Orta Risk):",
-                 "  B Planı: Termal/IR kamera desteği, CLAHE adaptif kontrast ve otomatik pozlama artırma.",
-                 "",
-                 "• R2: Donanım ve GPU Maliyet Baskısı (Yüksek Risk):",
-                 "  B Planı: TensorRT FP16/INT8 kuantizasyonu ile maliyetsiz NVIDIA Jetson Orin Nano kenar cihazlarına tam uyum.",
-                 "",
-                 "• R3: Ağ Kesintisi ve Gecikme (Orta Risk):",
-                 "  B Planı: Uç cihazda yerel SQLite kuyruğu ve bağlantı geldiğinde otomatik senkronizasyon (Store-and-Forward).",
-                 "",
-                 "• R4: KVKK ve Veri Gizliliği (Düşük Risk):",
-                 "  B Planı: Uçta yüz bulanıklaştırma (face anonymization) ve yalnızca ihlal anı kanıt fotoğrafı kaydı."
-             ], border_color=C_ORANGE_ACCENT)
-
+    set_bg(s17, C_DARK_BG)
+    add_header(
+        s17, "BÖLÜM 6: EKİP YÖNETİMİ VE RİSK ANALİZİ",
+        "Tamamlanan İş Paketleri ve Risk Yönetimi",
+        "Ekip sorumluluk matrisi ve sahadaki teknik risklere karşı uygulanan B planları",
+    )
+    add_card(
+        s17, Inches(0.75), Inches(1.82), Inches(5.75), Inches(5.00),
+        title="Ekip İş Paketleri (Tamamlandı)",
+        body_lines=[
+            "• İP-1 & İP-2 | Ömer Tonus: Stage 1–5 AI, Göreceli-Y, ByteTrack, Kırpma & 30 FPS Akış.",
+            "• İP-3 & İP-4 | Melih Başaran: FastAPI ORM, MediaMTX, TensorRT, Telegram/FCM & Docker.",
+            "• İP-5 | Emirhan Koç: React SOC Konsolu, Active Learning & Başlatıcı.",
+            "• İP-6 | Burak Akdemir: Flutter Mobil Uygulama, Hive Sync & /mobile Paneli.",
+        ],
+        border_color=C_CYAN_ACCENT,
+        font_size=14.2,
+        space_pt=10.5,
+    )
+    add_card(
+        s17, Inches(6.80), Inches(1.82), Inches(5.78), Inches(5.00),
+        title="Saha Riskleri ve Çözümleri",
+        body_lines=[
+            "• R1 — Gece / Düşük Işık: Stage 5 CLAHE IR adaptasyonu ile gece kameralarında kararlı tespit.",
+            "• R2 — Ağ Kesintisi: Mobilde Hive çevrimdışı kuyruk; sunucuda bellek içi yedekleme.",
+            "• R3 — Yüksek Donanım Yükü: 30 FPS ekran ayrıştırması, kare atlama ve TensorRT FP16.",
+            "• R4 — Kalabalıkta Hatalı Etiket: 1-to-1 mesafe ataması + büyütülmüş kişi portresi.",
+        ],
+        border_color=C_ORANGE_ACCENT,
+        title_color=C_ORANGE_ACCENT,
+        font_size=14.2,
+        space_pt=10.5,
+    )
     add_footer(s17, 17)
 
     # =========================================================================
-    # SLIDE 18: STRATEJİK DEĞERLENDİRME: SWOT ANALİZİ
+    # SLIDE 18: SWOT ANALİZİ (2x2 MATRİS)
     # =========================================================================
     s18 = prs.slides.add_slide(blank_layout)
-    set_slide_background(s18, C_DARK_BG)
-    add_header(s18, "BÖLÜM 5: STRATEJİK DEĞERLENDİRME", 
-               "GÖKBÖRÜ Projesi SWOT Analizi", 
-               "Sistemin güçlü/zayıf yönleri, pazar fırsatları ve dış tehditlerin analizi")
-
-    add_card(s18, Inches(0.8), Inches(1.85), Inches(5.7), Inches(2.4),
-             title="GÜÇLÜ YÖNLER (STRENGTHS)",
-             body_lines=[
-                 "• Göreceli Y izmarit filtresi ile zemin izmaritlerinin %100 elenmesi",
-                 "• ByteTrack ve 10 ardışık kare kuralı ile ultra düşük yanlış alarm (%2.1)",
-                 "• TensorRT FP16 ile 28+ FPS gerçek zamanlı çıkarım hızı",
-                 "• Mevcut IP kameralarla sıfır ek donanım maliyeti"
-             ], border_color=C_GREEN_ACCENT)
-
-    add_card(s18, Inches(6.8), Inches(1.85), Inches(5.7), Inches(2.4),
-             title="ZAYIF YÖNLER (WEAKNESSES)",
-             body_lines=[
-                 "• İlk kurulumda GPU işleme kapasitesi gereksinimi",
-                 "• Aşırı yoğun sis veya zifiri karanlıkta standart optik kameraların görüş kaybı",
-                 "• Küçük nesnelerin (izmarit) aşırı uzak mesafelerde piksel erimesi"
-             ], border_color=C_ORANGE_ACCENT)
-
-    add_card(s18, Inches(0.8), Inches(4.45), Inches(5.7), Inches(2.4),
-             title="FIRSATLAR (OPPORTUNITIES)",
-             body_lines=[
-                 "• 4207 sayılı yasanın sıkılaştırılması ve artan cezai denetim baskısı",
-                 "• Endüstriyel tesislerde yangın önleme ve sigorta prim indirimi talebi",
-                 "• Akıllı kampüs ve kamu binalarında otonom denetime geçiş vizyonu"
-             ], border_color=C_CYAN_ACCENT)
-
-    add_card(s18, Inches(6.8), Inches(4.45), Inches(5.7), Inches(2.4),
-             title="TEHDİTLER (THREATS)",
-             body_lines=[
-                 "• Kamera optik lens kirlenmesi veya kablolama arızaları",
-                 "• Yeni nesil elektronik sigara ve buhar cihazlarının farklı form faktörleri",
-                 "• Kamusal alanlarda KVKK regülasyonlarının getirebileceği ek kısıtlamalar"
-             ], border_color=C_PURPLE_ACCENT)
-
+    set_bg(s18, C_DARK_BG)
+    add_header(
+        s18, "BÖLÜM 6: STRATEJİK DEĞERLENDİRME",
+        "GÖKBÖRÜ Projesi SWOT Analizi",
+        "Projenin güçlü ve zayıf yönleri, saha fırsatları ve teknik/operasyonel tehditler",
+    )
+    add_card(
+        s18, Inches(0.75), Inches(1.80), Inches(5.75), Inches(2.44),
+        title="S — Güçlü Yönler (Strengths)",
+        body_lines=[
+            "• Yüksek Keskinlik: Göreceli-Y + 10 kare FSM ile %98.7 Precision, %1.07 FP.",
+            "• Gece & Uzak Uyum: Stage 5 IR eğitimi ve uzak kişi ROI yakınlaştırma.",
+            "• Uçtan Uca Yapı: Mevcut CCTV'ye ek sensörsüz Web, Mobil ve Telegram.",
+        ],
+        border_color=C_GREEN_ACCENT,
+        title_color=C_GREEN_ACCENT,
+        font_size=12.8,
+        title_size=15.0,
+        space_pt=5.0,
+    )
+    add_card(
+        s18, Inches(6.80), Inches(1.80), Inches(5.78), Inches(2.44),
+        title="W — Zayıf Yönler (Weaknesses)",
+        body_lines=[
+            "• GPU İhtiyacı: Çoklu yüksek FPS akış için NVIDIA GPU / TensorRT gerekir.",
+            "• Kısa & Uzak Anlar: Çok kısa (<0.5 sn) veya kapalı açılarda tespit zorlaşır.",
+            "• Model Güncelliği: Yeni e-sigara tipleri için düzenli veri eklemesi gerekir.",
+        ],
+        border_color=C_ORANGE_ACCENT,
+        title_color=C_ORANGE_ACCENT,
+        font_size=12.8,
+        title_size=15.0,
+        space_pt=5.0,
+    )
+    add_card(
+        s18, Inches(0.75), Inches(4.42), Inches(5.75), Inches(2.44),
+        title="O — Fırsatlar (Opportunities)",
+        body_lines=[
+            "• Geniş Pazar: Üniversite, hastane, AVM, fabrika ve yanıcı tesis İSG denetimi.",
+            "• Active Learning: Operatör geri bildirimiyle modelin sahada sürekli gelişmesi.",
+            "• Edge Dönüşümü: Jetson/TensorRT ile düşük maliyetli akıllı kamera ürünü.",
+        ],
+        border_color=C_CYAN_ACCENT,
+        title_color=C_CYAN_ACCENT,
+        font_size=12.8,
+        title_size=15.0,
+        space_pt=5.0,
+    )
+    add_card(
+        s18, Inches(6.80), Inches(4.42), Inches(5.78), Inches(2.44),
+        title="T — Tehditler (Threats)",
+        body_lines=[
+            "• KVKK & Gizlilik: Kamusal alanda kişi görüntüsü işleme yasal uyum gerektirir.",
+            "• Zor Çevre Şartları: Yoğun sis, ters ışık ve düşük kaliteli eski CCTV kameralar.",
+            "• Yeni Ürün Formları: Klasik sigaraya benzemeyen gizli/minimal e-sigaralar.",
+        ],
+        border_color=C_RED_ACCENT,
+        title_color=C_RED_ACCENT,
+        font_size=12.8,
+        title_size=15.0,
+        space_pt=5.0,
+    )
     add_footer(s18, 18)
 
+    def add_video_frame_placeholder(slide, left, top, width, height, border_color=C_CYAN_ACCENT):
+        """Draw video border frame; actual playable H.264 video is injected natively via PowerPoint COM (embed_videos_powerpoint.ps1)."""
+        frame = slide.shapes.add_shape(
+            MSO_SHAPE.ROUNDED_RECTANGLE,
+            Inches(left.inches - 0.04),
+            Inches(top.inches - 0.04),
+            Inches(width.inches + 0.08),
+            Inches(height.inches + 0.08),
+        )
+        frame.adjustments[0] = 0.02
+        frame.fill.solid()
+        frame.fill.fore_color.rgb = C_CARD_BG_ALT
+        frame.line.color.rgb = border_color
+        frame.line.width = Pt(1.6)
+        return frame
+
     # =========================================================================
-    # SLIDE 19: PROJE BÜTÇESİ VE ÇOK BOYUTLU YAYGIN ETKİ
+    # SLIDE 19: KVKK GİZLİLİK UYUMU VE GELECEK YOL HARİTASI (BURAK AKDEMİR)
     # =========================================================================
     s19 = prs.slides.add_slide(blank_layout)
-    set_slide_background(s19, C_DARK_BG)
-    add_header(s19, "BÖLÜM 5: BÜTÇE VE YAYGIN ETKİ", 
-               "Proje Bütçesi ve Çok Boyutlu Yaygın Etki", 
-               "14 aylık kaynak planlaması, yatırım geri dönüşü ve toplumsal-endüstriyel kazanımlar")
-
-    add_card(s19, Inches(0.8), Inches(1.85), Inches(5.7), Inches(5.0),
-             title="Proje Bütçesi ve Maliyet Dağılımı (Toplam: 285.000 TL)",
-             body_lines=[
-                 "1. Donanım ve Uç Cihazlar: 120.000 TL",
-                 "  (NVIDIA RTX 4060 GPU İstasyonu, 2 Adet Jetson Orin Nano, Test IP Kameraları)",
-                 "",
-                 "2. Bulut Sunucu & Medya Dağıtım: 45.000 TL",
-                 "  (14 Aylık AWS/Hetzner GPU Sunucusu, S3 Depolama, MediaMTX bant genişliği)",
-                 "",
-                 "3. Yazılım, Lisans & Veri Seti: 40.000 TL",
-                 "  (Roboflow Pro etiketleme lisansı, Docker, Firebase & geliştirme araçları)",
-                 "",
-                 "4. Saha Testi & Pilot Kurulum: 50.000 TL",
-                 "  (Kampüs montajı, kablolama, PoE anahtarlar ve saha doğrulama masrafları)",
-                 "",
-                 "5. Beklenmeyen Giderler & Yedek: 30.000 TL",
-                 "  (Donanım yedekleri ve bakım fonu)",
-                 "",
-                 "★ Maliyet Avantajı: Mevcut kameraları kullandığı için rakiplere kıyasla %70 daha ucuzdur."
-             ], border_color=C_CYAN_ACCENT)
-
-    add_card(s19, Inches(6.8), Inches(1.85), Inches(5.7), Inches(5.0),
-             title="Projenin Yaygın Etkisi (Kazanımlar)",
-             body_lines=[
-                 "• Toplumsal & Sağlık Etkisi:",
-                 "  - Pasif içiciliği engelleyerek binlerce öğrenci, hasta ve çalışanın temiz hava hakkını korur.",
-                 "  - 4207 sayılı yasanın denetim etkinliğini %18'den %95'e çıkarır.",
-                 "",
-                 "• Ekonomik ve Endüstriyel Etki:",
-                 "  - Tesis yangınlarını başlamadan önleyerek milyonlarca liralık hasarları ve üretim duruşlarını engeller.",
-                 "  - Kurumların yangın sigortası poliçe primlerinde %15-25 tasarruf sağlar.",
-                 "",
-                 "• İSG ve Hukuki Güvenlik:",
-                 "  - Olay anı yüksek çözünürlüklü fotoğrafla belgelenerek inkar edilemez dijital delil zinciri oluşturulur."
-             ], border_color=C_GREEN_ACCENT)
-
+    set_bg(s19, C_DARK_BG)
+    add_header(
+        s19, "BÖLÜM 6: GİZLİLİK VE GELECEK VİZYONU",
+        "KVKK Gizlilik Uyumu ve Gelecek Yol Haritası",
+        "Kamusal alanda etik veri işleme ilkeleri ve Stage 6+ ürünleştirme planı",
+    )
+    add_card(
+        s19, Inches(0.75), Inches(1.82), Inches(5.75), Inches(5.00),
+        title="Güvenlik, KVKK ve Etik Uyum",
+        body_lines=[
+            "• Yetkili Erişim (RBAC): Kanıt kareleri ve klipler yalnızca yetkili güvenlik ekibine açılır.",
+            "• İlgisiz Kişi Gizliliği: Ürün sürümünde sahnedeki diğer yayaların yüzü otomatik bulanıklaştırılır.",
+            "• Süreli Arşiv Politikası: İhlal kayıtları kurumsal KVKK süresine göre otomatik temizlenir.",
+        ],
+        border_color=C_CYAN_ACCENT,
+        font_size=14.4,
+        space_pt=12.0,
+    )
+    add_card(
+        s19, Inches(6.80), Inches(1.82), Inches(5.78), Inches(5.00),
+        title="Sonraki Sürüm Yol Haritası (Stage 6+)",
+        body_lines=[
+            "• Active Learning Otomasyonu: Operatör 'Hatalı Tespit' kareleriyle model periyodik yeniden eğitilir.",
+            "• Yeni Ürün Kapsamı: Minimal pod ve yeni nesil e-sigaralar için ek veri seti genişletilir.",
+            "• Edge Cihaz Dağıtımı: NVIDIA Jetson + TensorRT ile yerinde düşük güç tüketimli akıllı kamera.",
+        ],
+        border_color=C_GREEN_ACCENT,
+        title_color=C_GREEN_ACCENT,
+        font_size=14.4,
+        space_pt=12.0,
+    )
     add_footer(s19, 19)
 
     # =========================================================================
-    # SLIDE 20: TEMEL KAYNAKÇA, İLETİŞİM VE KAPANİŞ (GRAND FINALE)
+    # SLIDE 20: PROJE KAZANIMLARI, KAYNAKÇA VE KAPANIŞ (BURAK AKDEMİR)
     # =========================================================================
     s20 = prs.slides.add_slide(blank_layout)
-    set_slide_background(s20, C_DARK_BG)
-    if os.path.exists("presentation_assets/ai_hero_soc.jpg"):
-        s20.shapes.add_picture("presentation_assets/ai_hero_soc.jpg", Inches(0), Inches(0), width=Inches(13.333), height=Inches(7.5))
+    set_bg(s20, C_DARK_BG)
+    add_header(
+        s20, "BÖLÜM 6: SONUÇ VE KAYNAKÇA",
+        "Proje Kazanımları, Temel Kaynakça ve Değerlendirme",
+        "Elde edilen mühendislik çıktıları, akademik referanslar ve örnek video geçişi",
+    )
+    add_card(
+        s20, Inches(0.75), Inches(1.82), Inches(5.75), Inches(3.22),
+        title="Temel Proje Kazanımları",
+        body_lines=[
+            "• Yüksek Doğruluk: %98.7 alarm keskinliği ve %1.07 yanlış alarm oranı.",
+            "• Gerçek Zamanlı Hız: 30–60 FPS canlı takip ve TensorRT FP16 ile 281.6 FPS.",
+            "• Düşük Maliyet: Ek duman sensörü olmadan mevcut CCTV ve telefonlarla çalışır.",
+        ],
+        border_color=C_GREEN_ACCENT,
+        title_color=C_GREEN_ACCENT,
+        font_size=13.8,
+        space_pt=9.0,
+    )
+    add_card(
+        s20, Inches(6.80), Inches(1.82), Inches(5.78), Inches(3.22),
+        title="Temel Akademik ve Teknik Kaynakça",
+        body_lines=[
+            "[1] Ultralytics YOLO11 — Gerçek Zamanlı Nesne Tespiti",
+            "[2] Zhang et al. (2022) — ByteTrack Çoklu Nesne Takibi",
+            "[3] Settles (2009) — Active Learning Yaklaşımı",
+            "[4] 4207 & 5727 Sayılı Tütün Kontrol Mevzuatı",
+            "[5] Roboflow, Mendeley, HuggingFace & COCO 2017",
+        ],
+        border_color=C_CYAN_ACCENT,
+        font_size=13.5,
+        space_pt=6.0,
+    )
 
-    # Outer decorative frame without text (Zero overlap with inner text shapes)
-    close_bg_card = s20.shapes.add_shape(MSO_SHAPE.ROUNDED_RECTANGLE, Inches(0.8), Inches(0.75), Inches(11.733), Inches(6.05))
-    close_bg_card.adjustments[0] = 0.035
-    close_bg_card.fill.solid()
-    close_bg_card.fill.fore_color.rgb = C_DARK_BG
-    close_bg_card.line.color.rgb = C_CYAN_ACCENT
-    close_bg_card.line.width = Pt(1.5)
+    thanks = s20.shapes.add_shape(MSO_SHAPE.ROUNDED_RECTANGLE, Inches(0.75), Inches(5.22), Inches(11.833), Inches(1.62))
+    thanks.adjustments[0] = 0.08
+    thanks.fill.solid()
+    thanks.fill.fore_color.rgb = C_CARD_BG
+    thanks.line.color.rgb = C_CYAN_ACCENT
+    thanks.line.width = Pt(1.6)
+    ttf = thanks.text_frame
+    ttf.word_wrap = True
+    ttf.margin_top = Inches(0.24)
+    tp0 = ttf.paragraphs[0]
+    tp0.text = "Dinlediğiniz İçin Teşekkür Ederiz  —  Sırada Gerçek Tespit Videoları"
+    tp0.font.name = FONT_HEADING
+    tp0.font.size = Pt(22)
+    tp0.font.bold = True
+    tp0.font.color.rgb = C_TEXT_WHITE
+    tp0.alignment = PP_ALIGN.CENTER
 
-    # Top Half: References (2 Columns)
-    add_card(s20, Inches(1.1), Inches(0.95), Inches(5.4), Inches(2.7),
-             title="Temel Akademik Kaynakça",
-             body_lines=[
-                 "[1] Jocher, G., et al. (2023). Ultralytics YOLOv8 Architecture and Real-Time Object Detection.",
-                 "[2] Zhang, Y., et al. (2022). ByteTrack: Multi-Object Tracking by Associating Every Detection Box. ECCV.",
-                 "[3] Settles, B. (2009). Active Learning Literature Survey. Computer Sciences Technical Report, UW-Madison."
-             ], border_color=C_CYAN_ACCENT)
-
-    add_card(s20, Inches(6.8), Inches(0.95), Inches(5.4), Inches(2.7),
-             title="Mevzuat ve Teknik Referanslar",
-             body_lines=[
-                 "[4] T.C. Resmî Gazete (2008). 4207 & 5727 Sayılı Tütün Ürünlerinin Zararlarının Önlenmesi Kanunu.",
-                 "[5] NVIDIA Corporation (2023). TensorRT: High-Performance Deep Learning Inference Optimizer.",
-                 "[6] Blavier, A. (2023). MediaMTX: Zero-Latency Real-Time Multimedia Server and WebRTC Proxy."
-             ], border_color=C_GREEN_ACCENT)
-
-    # Middle Banner: Closing & Q&A Text Box
-    closing_tb = s20.shapes.add_textbox(Inches(1.1), Inches(3.80), Inches(11.1), Inches(1.5))
-    c_tf = closing_tb.text_frame
-    c_tf.word_wrap = True
-    c_tf.margin_top = c_tf.margin_bottom = c_tf.margin_left = c_tf.margin_right = 0
-
-    p_c0 = c_tf.paragraphs[0]
-    p_c0.text = "Dinlediğiniz İçin Teşekkür Ederiz"
-    p_c0.font.name = FONT_HEADING
-    p_c0.font.size = Pt(24)
-    p_c0.font.bold = True
-    p_c0.font.color.rgb = C_TEXT_WHITE
-    p_c0.alignment = PP_ALIGN.CENTER
-
-    p_c1 = c_tf.add_paragraph()
-    p_c1.space_before = Pt(6)
-    p_c1.text = "Kamusal ve Kapalı Alanlarda Tütün Tespiti ve Erken Uyarı Sistemi  •  GÖKBÖRÜ Takımı"
-    p_c1.font.name = FONT_BODY
-    p_c1.font.size = Pt(11)
-    p_c1.font.color.rgb = C_CYAN_ACCENT
-    p_c1.alignment = PP_ALIGN.CENTER
-
-    p_c2 = c_tf.add_paragraph()
-    p_c2.space_before = Pt(8)
-    p_c2.text = "SORULAR VE DEĞERLENDİRMELER (Q & A)"
-    p_c2.font.name = FONT_HEADING
-    p_c2.font.size = Pt(15)
-    p_c2.font.bold = True
-    p_c2.font.color.rgb = C_ORANGE_ACCENT
-    p_c2.alignment = PP_ALIGN.CENTER
-
-    # Bottom Half: 4 Team Member Chips
-    member_chips = [
-        ("Ömer Tonus", "Proje Yürütücüsü & AI Lead", C_CYAN_ACCENT),
-        ("Melih Başaran", "Backend & Stream Lead", C_GREEN_ACCENT),
-        ("Emirhan Koç", "Web Console Lead", C_ORANGE_ACCENT),
-        ("Burak Akdemir", "Mobile & FCM Lead", C_PURPLE_ACCENT)
-    ]
-    chip_w = Inches(2.6)
-    chip_h = Inches(1.15)
-    chip_spacing = Inches(0.23)
-    total_chips_w = 4 * chip_w + 3 * chip_spacing
-    start_x = Inches(0.8) + (Inches(11.733) - total_chips_w) / 2
-    chip_top = Inches(5.45)
-
-    for idx, (c_name, c_role, c_col) in enumerate(member_chips):
-        chip_left = start_x + idx * (chip_w + chip_spacing)
-        chip = s20.shapes.add_shape(MSO_SHAPE.ROUNDED_RECTANGLE, chip_left, chip_top, chip_w, chip_h)
-        chip.adjustments[0] = 0.12
-        chip.fill.solid()
-        chip.fill.fore_color.rgb = C_CARD_BG
-        chip.line.color.rgb = c_col
-        chip.line.width = Pt(1)
-        chip_tf = chip.text_frame
-        chip_tf.word_wrap = True
-        chip_tf.margin_top = Inches(0.18)
-        cp0 = chip_tf.paragraphs[0]
-        cp0.text = c_name
-        cp0.font.name = FONT_HEADING
-        cp0.font.size = Pt(11)
-        cp0.font.bold = True
-        cp0.font.color.rgb = C_TEXT_WHITE
-        cp0.alignment = PP_ALIGN.CENTER
-        cp1 = chip_tf.add_paragraph()
-        cp1.space_before = Pt(4)
-        cp1.text = c_role
-        cp1.font.name = FONT_BODY
-        cp1.font.size = Pt(8.5)
-        cp1.font.color.rgb = c_col
-        cp1.alignment = PP_ALIGN.CENTER
+    tp1 = ttf.add_paragraph()
+    tp1.space_before = Pt(10)
+    tp1.text = "GÖKBÖRÜ Takımı:  Ömer Tonus  •  Melih Başaran  •  Emirhan Koç  •  Burak Akdemir"
+    tp1.font.name = FONT_BODY
+    tp1.font.size = Pt(13.5)
+    tp1.font.bold = True
+    tp1.font.color.rgb = C_GREEN_ACCENT
+    tp1.alignment = PP_ALIGN.CENTER
 
     add_footer(s20, 20)
 
     # =========================================================================
-    # SAVE PRESENTATION
+    # SLIDE 21: ÖRNEK TESPİT VİDEOSU 1 — CANLI KAPALI ALAN TESTİ (DROIDCAM)
     # =========================================================================
-    target_filename = "GOKBORU_Tutun_Tespiti_Proje_Sunumu.pptx"
-    fallback_filename = "GOKBORU_Tutun_Tespiti_Proje_Sunumu_Guncel.pptx"
+    s21 = prs.slides.add_slide(blank_layout)
+    set_bg(s21, C_DARK_BG)
+    add_header(
+        s21, "EK BÖLÜM: ÖRNEK TESPİT VİDEOSU 1",
+        "Kapalı Alan Canlı Telefon Kamerası Testi (~60 FPS)",
+        "WhatsApp Video 2026-11-23 at 20.57.10.mp4 — Slayta girince otomatik oynar (PowerPoint sunum modunda)",
+    )
+    add_video_frame_placeholder(s21, Inches(0.75), Inches(1.88), Inches(8.45), Inches(4.75), border_color=C_CYAN_ACCENT)
+    add_card(
+        s21, Inches(9.45), Inches(1.84), Inches(3.13), Inches(4.83),
+        title="Canlı Kapalı Alan Testi",
+        body_lines=[
+            "• Canlı Akış: Telefon kamerası (DroidCam) üzerinden ~60 FPS gerçek zamanlı tespit.",
+            "• Çoklu Kişi Takibi: Aynı karedeki iki kişi ayrı ByteTrack ID'leriyle eşzamanlı izlenir.",
+            "• Anlık Durum Geçişi: IDLE → TRACKING → COOLDOWN (10/10) süreci canlı görülür.",
+        ],
+        border_color=C_CYAN_ACCENT,
+        font_size=13.5,
+        title_size=15.5,
+        space_pt=10.0,
+    )
+    add_footer(s21, 21)
 
-    saved_name = target_filename
-    try:
-        prs.save(target_filename)
-        print(f"SUCCESS: Saved directly to {target_filename} ({len(prs.slides)} slides)")
-    except PermissionError:
-        prs.save(fallback_filename)
-        saved_name = fallback_filename
-        print(f"WARNING: {target_filename} is open in PowerPoint. Saved to {fallback_filename} ({len(prs.slides)} slides)")
+    # =========================================================================
+    # SLIDE 22: ÖRNEK TESPİT VİDEOSU 2 — AÇIK ALAN UZAK KAMPÜS TESTİ
+    # =========================================================================
+    s22 = prs.slides.add_slide(blank_layout)
+    set_bg(s22, C_DARK_BG)
+    add_header(
+        s22, "EK BÖLÜM: ÖRNEK TESPİT VİDEOSU 2",
+        "Açık Alan Uzak Tam Boy Tespit Testi",
+        "out_17.24.22.mp4 — Slayta girince otomatik oynar (PowerPoint sunum modunda)",
+    )
+    add_video_frame_placeholder(s22, Inches(0.75), Inches(1.88), Inches(8.45), Inches(4.75), border_color=C_GREEN_ACCENT)
+    add_card(
+        s22, Inches(9.45), Inches(1.84), Inches(3.13), Inches(4.83),
+        title="Açık Alan Kampüs Testi",
+        body_lines=[
+            "• Uzak Kişi Yakınlaştırma: Tam boy uzak çekimde Person-ROI zoom ile küçük sigara yakalanır.",
+            "• Hızlı Onay: İlk 10 karede (0.3 sn) %58 güvenle kesin ihlal tetiklenir.",
+            "• Kesintisiz Takip: Kişi yürürken aynı kimlik (ID:1) ve 60 sn spam koruması sürer.",
+        ],
+        border_color=C_GREEN_ACCENT,
+        title_color=C_GREEN_ACCENT,
+        font_size=13.5,
+        title_size=15.5,
+        space_pt=10.0,
+    )
+    add_footer(s22, 22)
 
-    return saved_name, len(prs.slides)
+    # =========================================================================
+    # KAYDETME
+    # =========================================================================
+    primary_file = "GOKBORU_Tutun_Tespiti_Proje_Sunumu_Guncel.pptx"
+    secondary_file = "GOKBORU_Tutun_Tespiti_Proje_Sunumu.pptx"
+
+    saved_files = []
+    for out_name in (primary_file, secondary_file):
+        try:
+            prs.save(out_name)
+            saved_files.append(out_name)
+            print(f"SUCCESS: Saved {out_name} ({len(prs.slides)} slides)")
+        except PermissionError:
+            print(f"WARNING: {out_name} is open in PowerPoint and could not be overwritten.")
+
+    return saved_files[0] if saved_files else primary_file, len(prs.slides)
+
 
 if __name__ == "__main__":
     fn, count = create_presentation()
-    print(f"Presentation built successfully: {fn} with {count} slides.")
+    print(f"Presentation ready: {fn} ({count} slides)")

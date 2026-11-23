@@ -148,6 +148,25 @@ def flag_violation(alert_id: str, payload: ViolationStatusUpdate, db: Session = 
 
     db.commit()
     db.refresh(v)
+
+    try:
+        from backend.app.routers import legacy
+        from backend.app.config import settings
+        if legacy.active_system is not None:
+            for ev in legacy.active_system.events:
+                if ev.get("id") == alert_id:
+                    ev["status"] = target_status
+                    if payload.operator_notes:
+                        ev["operator_notes"] = payload.operator_notes
+                    break
+            legacy.active_system._save_json(settings.EVENTS_JSON, legacy.active_system.events[:200])
+            legacy.active_system.broadcast_ws({
+                "type": "violation_updated",
+                "event": legacy._violation_to_legacy_dict(v),
+            })
+    except Exception:
+        pass
+
     return _to_response(v)
 
 

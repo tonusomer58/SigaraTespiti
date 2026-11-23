@@ -118,7 +118,10 @@ export default function App() {
         prev.map((x) => (x.id === msg.alert_id ? { ...x, clip_url: msg.clip_url } : x))
       );
       if (msg.recording) {
-        setClips((prev) => [msg.recording, ...prev]);
+        setClips((prev) => {
+          const exists = prev.some((c) => c.id === msg.recording.id || c.url === msg.recording.url);
+          return exists ? prev : [msg.recording, ...prev];
+        });
       }
     },
     onViolationUpdated: (rawEvent) => {
